@@ -40,6 +40,8 @@ export interface RenderCheckpointSegment {
   audioOnly?: boolean;
   /** The voice ducking filters whose sound is in this picture-and-sound file. */
   voiceDuckingVersion?: number;
+  /** How the clip sound in this picture-and-sound file was put on the clip's time. */
+  soundTimingVersion?: number;
   sizeBytes?: number;
   sha256?: string;
   completedAt?: string;
