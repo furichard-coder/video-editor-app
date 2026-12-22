@@ -136,6 +136,7 @@ interface IpcInvokeContract {
   "source:set-preview-range": { args: [assetId: string, inMs: number, outMs: number]; result: Api<"setPreviewRange"> };
   "source:set-image-duration": { args: [assetId: string, durationMs: number]; result: Api<"setImageDuration"> };
   "source:set-photo-sound": { args: [assetId: string, enabled: boolean]; result: Api<"setPhotoSoundEnabled"> };
+  "project:set-photo-sound-delay": { args: [delayMs: number]; result: Api<"setPhotoSoundDelay"> };
   "photo-sound:get-state": { args: []; result: Api<"getPhotoSoundState"> };
   "photo-sound:choose": { args: []; result: Api<"choosePhotoSound"> };
   "photo-sound:use-default": { args: []; result: Api<"useDefaultPhotoSound"> };
@@ -411,6 +412,7 @@ export const IPC_CHANNELS = {
   "source:set-preview-range": "project",
   "source:set-image-duration": "project",
   "source:set-photo-sound": "project",
+  "project:set-photo-sound-delay": "project",
   "photo-sound:get-state": "handle",
   "photo-sound:choose": "handle",
   "photo-sound:use-default": "handle",

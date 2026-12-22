@@ -47,6 +47,7 @@ function editableFields(project: ProjectManifest) {
       id: project.photoSoundEffect.id,
       volumePercent: project.photoSoundEffect.volumePercent,
     },
+    photoSoundDelayMs: project.photoSoundDelayMs ?? 0,
   };
 }
 
@@ -79,6 +80,7 @@ const FRESH_PROJECT_FIELDS: ReturnType<typeof editableFields> = {
   watermarkSettings: DEFAULT_WATERMARK_SETTINGS,
   mainStartCue: DEFAULT_MAIN_START_CUE_SETTINGS,
   photoSoundEffect: { id: DUNES_SHUTTER_EFFECT_ID, volumePercent: 70 },
+  photoSoundDelayMs: 0,
 };
 
 function sameValue(left: unknown, right: unknown): boolean {

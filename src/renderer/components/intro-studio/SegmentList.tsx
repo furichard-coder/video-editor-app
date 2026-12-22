@@ -374,7 +374,7 @@ export function SegmentList({
                       value={item.insertionAudio}
                       onProjectUpdated={applyProject}
                       disabled={busy}
-                      onSave={(next) => mutateProject(() => window.sourceApp.setInsertionAudio("INTRO", item.id, next))}
+                      run={mutateProject}
                       compact
                     />
                   )}

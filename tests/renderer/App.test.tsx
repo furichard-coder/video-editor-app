@@ -375,6 +375,10 @@ function mockApi(initialProject: ProjectManifest = project): AppApi {
       ),
       timelineRevision: initialProject.timelineRevision + 1,
     })),
+    setPhotoSoundDelay: vi.fn(async (delayMs) => ({
+      ...structuredClone(initialProject),
+      photoSoundDelayMs: delayMs || undefined,
+    })),
     setDubWithBgm: vi.fn(async (assetId, enabled) => ({
       ...structuredClone(initialProject),
       sources: initialProject.sources.map((item) =>

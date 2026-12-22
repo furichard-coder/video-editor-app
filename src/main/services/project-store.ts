@@ -19,6 +19,7 @@ import {
   INTRO_MIN_SEGMENT_MS,
   MANIFEST_SCHEMA_VERSION,
   MAX_MIX_VOLUME_PERCENT,
+  MAX_PHOTO_SOUND_DELAY_MS,
   PREVIEWER_VERSION,
   type AiPublishAssets,
   type AiStoryContext,
@@ -94,6 +95,7 @@ import {
   defaultInsertionAudioSettings,
   normalizeAudioTrackGates,
   normalizeInsertionAudioSettings,
+  normalizePhotoSoundDelayMs,
 } from "../../shared/insertion-audio-plan";
 
 function clone<T>(value: T): T {
@@ -612,6 +614,8 @@ function migrateProject(raw: Record<string, unknown>): ProjectManifest {
       ),
     },
     photoSoundEffect: defaultPhotoSoundEffect(),
+    // Explicit key so a malformed value from ...raw is dropped rather than kept.
+    photoSoundDelayMs: normalizePhotoSoundDelayMs(raw.photoSoundDelayMs),
     bgmTracks,
     recentBgmRemovals: Array.isArray(raw.recentBgmRemovals)
       ? (raw.recentBgmRemovals as RemovedBgmTrack[]).filter(
@@ -1710,6 +1714,17 @@ export class ProjectStore {
     });
   }
 
+  /** Sound only: the timeline revision stays, so confirmed subtitles do not go back for review. */
+  async setPhotoSoundDelay(delayMs: number): Promise<ProjectManifest> {
+    return this.mutate((project) => {
+      if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > MAX_PHOTO_SOUND_DELAY_MS)
+        throw new Error("拍照音效的延後時間須為 0–1.5 秒。");
+      const rounded = Math.round(delayMs);
+      if (rounded) project.photoSoundDelayMs = rounded;
+      else delete project.photoSoundDelayMs;
+    });
+  }
+
   async addMediaInsertion(
     anchorVideoAssetId: string,
     insertedAssetId: string,
@@ -2534,7 +2549,7 @@ export class ProjectStore {
         ["subtitleCues", "subtitleTimelineRevision", "mainSubtitleReviewRevision", "introSubtitleReviewRevision"],
       ],
       ["AI_CONTEXT", ["aiStoryContext", "introAnalysisResult", "aiPublishAssets"]],
-      ["SETTINGS", ["colorSettings", "watermarkSettings", "audioMixPolicy", "mainStartCue"]],
+      ["SETTINGS", ["colorSettings", "watermarkSettings", "audioMixPolicy", "mainStartCue", "photoSoundDelayMs"]],
       ["OUTPUTS", []],
     ];
     const sections =

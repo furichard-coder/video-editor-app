@@ -7,7 +7,7 @@ import {
   type SubtitleCue,
   type SubtitlePreviewStyle,
 } from "../../shared/domain";
-import { buildInsertionAudioPlan } from "../../shared/insertion-audio-plan";
+import { buildInsertionAudioPlan, photoSoundDelayMs } from "../../shared/insertion-audio-plan";
 import { resolveCueSubtitleWrapLimit, resolveSubtitleCuePosition, wrapSubtitleText } from "../../shared/subtitle-text";
 import { buildOverlayStyle } from "../components/subtitle-studio/cue-operations";
 import { DEFAULT_STYLE } from "../components/subtitle-studio/helpers";
@@ -328,11 +328,25 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
     };
   }, [clock, playing, film.totalMs]);
 
-  // The shutter belongs to the moment a photo appears, not to every redraw.
+  const soundAtMs = (() => {
+    const clip = clips[index];
+    if (!clip) return 0;
+    const delayMs = activeAudio
+      ? (activeAudio.sfxDelayMs ?? 0)
+      : photoSoundDelayMs(project, clip.endMs - clip.startMs, project.timelineTransitionSeconds * 1000);
+    // The next clip takes over the moment this one starts to fade out, so the latest sound starts just before it.
+    const next = clips[index + 1];
+    return delayMs ? Math.min(clip.startMs + delayMs, next ? next.startMs - 50 : Infinity) : 0;
+  })();
+  const soundDue = useFilm(clock, ({ timeMs }) => timeMs >= soundAtMs);
+  // The shutter belongs to the moment a photo appears (plus the chosen delay), not to every redraw.
   const photoSoundKey = (() => {
     const clip = clips[index];
-    if (!playing || !clip || assets.get(clip.sourceId)?.kind !== "IMAGE") return undefined;
-    const enabled = activeAudio ? activeAudio.sfxEnabled : assets.get(clip.sourceId)?.photoSoundEnabled !== false;
+    const asset = clip && assets.get(clip.sourceId);
+    if (!playing || !soundDue || asset?.kind !== "IMAGE") return undefined;
+    const enabled = activeAudio
+      ? activeAudio.sfxEnabled
+      : asset.photoSoundEnabled !== false && asset.mainAudioGates?.sfx !== false;
     return enabled ? clip.key : undefined;
   })();
   useEffect(() => {

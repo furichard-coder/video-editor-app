@@ -100,6 +100,7 @@ export class SubtitlePreviewService {
           bgmState,
           sourceState,
           transitionSeconds: project.timelineTransitionSeconds,
+          photoSoundDelayMs: project.photoSoundDelayMs,
           canonicalMainTimelineDurationMs: buildTimelinePlan(project).durationMs,
           ...photoSoundKey(buildInsertionAudioPlan(project, { purpose: "INTRO", includeBgm }), photoSound),
         }),

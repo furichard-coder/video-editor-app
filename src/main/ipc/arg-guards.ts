@@ -48,6 +48,7 @@ export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = 
   "source:set-preview-range": [text, finite, finite],
   "source:set-image-duration": [text, finite],
   "source:set-photo-sound": [text, flag],
+  "project:set-photo-sound-delay": [finite],
   "source:set-dub-with-bgm": [text, flag],
   "main:set-audio-gates": [text, record],
   "main:set-start-cue": [record],

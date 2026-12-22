@@ -1597,6 +1597,7 @@ function projectWithoutInsertionAudio(project: ProjectManifest, request: ConcatR
     introTimelineRevision: _introTimelineRevision,
     mainSubtitleReviewRevision: _mainSubtitleReviewRevision,
     introSubtitleReviewRevision: _introSubtitleReviewRevision,
+    photoSoundDelayMs: _photoSoundDelayMs,
     ...stable
   } = structuredClone(project);
   const mutable = stable as unknown as Record<string, any>;
