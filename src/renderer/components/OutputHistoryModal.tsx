@@ -3,6 +3,7 @@ import type { BrowserUploadPlatform, PreviewOutputRecord } from "../../shared/do
 import { formatBytes, formatDate, formatDuration } from "../format";
 import { YoutubeUploadModal } from "./YoutubeUploadModal";
 import { OutputRecordActions, useOutputLibrary } from "./OutputLibrary";
+import { RenderDiagnosticLogPanel } from "./RenderDiagnosticLogPanel";
 import { SafeDefaultButton } from "./SafeDefaultButton";
 import { userErrorMessage } from "../user-error";
 import {
@@ -418,6 +419,7 @@ export function OutputHistoryModal({ onOpenYoutubeSettings }: Props) {
           </div>
         )}
       </div>
+      <RenderDiagnosticLogPanel />
       {youtubeOutput && (
         <YoutubeUploadModal
           renderResult={youtubeOutput}

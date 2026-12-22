@@ -1663,6 +1663,28 @@ export interface RenderDiskRuntimeSnapshot {
   volumes?: RenderDiskVolumeRuntimeStatus[];
 }
 
+/** UNFINISHED: still running, stopped by the user, or the app closed before the end. */
+export type RenderDiagnosticOutcome = "COMPLETED" | "FAILED" | "PAUSED" | "UNFINISHED";
+
+export interface RenderDiagnosticLogEvent {
+  at: string;
+  event: string;
+  /** Shortened JSON of the other fields; paths are reduced to file names. */
+  detail: string;
+}
+
+/** The log of the last render job. */
+export interface RenderDiagnosticLogSnapshot {
+  fileName: string;
+  updatedAt: string;
+  outcome: RenderDiagnosticOutcome;
+  /** Without the hidden resource measurements. */
+  totalEvents: number;
+  hiddenEvents: number;
+  /** The latest events, oldest first. */
+  events: RenderDiagnosticLogEvent[];
+}
+
 export interface RenderResumeOffer {
   checkpointId: string;
   projectId: string;
@@ -2666,6 +2688,7 @@ export interface AppApi {
   onRemoteControlStatus?(callback: (status: RemoteControlStatus) => void): () => void;
   clearRemoteControlStatusListeners?(): void;
   getConcatRenderResumeOffer?(): Promise<RenderResumeOffer | undefined>;
+  getLatestConcatDiagnosticLog?(): Promise<RenderDiagnosticLogSnapshot | undefined>;
   analyzeConcatRenderResume?(checkpointId: string): Promise<ResumeCompatibilityReport>;
   analyzeConcatRenderStorage?(checkpointId: string): Promise<ResumeStorageAnalysis>;
   executeConcatRenderStoragePlan?(request: ExecuteResumeStoragePlanRequest): Promise<ResumeStorageExecutionResult>;

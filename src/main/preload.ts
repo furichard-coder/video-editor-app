@@ -225,6 +225,7 @@ const api: AppApi & {
   createAudioPreview: (request: AudioPreviewRequest) => invoke("audio-preview:create", request),
   cancelAudioPreview: () => invoke("audio-preview:cancel"),
   getConcatRenderResumeOffer: () => invoke("concat:resume-offer"),
+  getLatestConcatDiagnosticLog: () => invoke("concat:latest-diagnostic-log"),
   analyzeConcatRenderResume: (checkpointId: string) => invoke("concat:analyze-resume", checkpointId),
   analyzeConcatRenderStorage: (checkpointId: string) => invoke("concat:analyze-resume-storage", checkpointId),
   executeConcatRenderStoragePlan: (request: ExecuteResumeStoragePlanRequest) =>
