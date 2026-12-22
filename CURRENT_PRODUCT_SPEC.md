@@ -1,5 +1,12 @@
 # Current Product Spec — v0.88.0
 
+## 未發布：剪輯畫面
+
+- 五個分頁：剪輯、配樂、字幕、片頭（含浮水印）、成品（含發布設定與 AI 發布素材）。下方較舊章節提到的 01–08 步驟對應到這些分頁，「總體預覽」由剪輯畫面的播放器取代。
+- 換順序、剪頭尾、移動播放位置、加入檔案都能直接拖曳，並且都有按鈕或鍵盤替代方式。
+- 同一來源檔可以有多個片段，各自保留剪輯；來源檔維持唯讀。
+- 決策與預覽的限制見 `docs/adr/0073-film-preview-and-five-tabs.md`。
+
 ## v0.88 Continuous Subtitle Review Contract
 
 - Review selection/editing is independent from the active subtitle. Only explicit seek changes the playhead; active text follows exact `startMs <= clock < endMs` and updates from the current draft without rendering the final video.
@@ -296,7 +303,7 @@ Windows-first read-only source organizer. The first visible workflow remains sou
 
 All millisecond fields use the shared minute/second/millisecond editor. The renderer exposes autosave state and protects dirty Subtitle/BGM drafts when a canonical project snapshot arrives from another window or background job.
 
-The main screen exposes eight primary workspaces: sources/order, Intro, BGM, subtitles, project watermark, preview/output library, publishing settings, and AI publishing assets. Per-material edits enter a single Material Editor workspace before opening the detailed safe editor. Output pages use the shared compact OutputLibrary provider for recent files and actions. As of v0.41.0, `useOutputLibrary` and `OutputRecordActions` are the shared query/action layer for Concat, Intro, subtitle and global output views; global registration/removal and platform handoff remain owned by OutputHistoryModal.
+The main screen exposes eight workspaces grouped into five tabs (see 剪輯畫面 above): sources/order, Intro, BGM, subtitles, project watermark, preview/output library, publishing settings, and AI publishing assets. Per-material edits are made under the player or in 更多設定, which opens the detailed safe editors. Output pages use the shared compact OutputLibrary provider for recent files and actions. As of v0.41.0, `useOutputLibrary` and `OutputRecordActions` are the shared query/action layer for Concat, Intro, subtitle and global output views; global registration/removal and platform handoff remain owned by OutputHistoryModal.
 
 On the Subtitle workspace, the shared Intro preview history is collapsible and defaults to collapsed so it cannot consume the synchronized video review area. The Intro workspace keeps the history expanded as before. Expanding the Subtitle history mounts the same shared `OutputLibrary`, so playback, reveal and copy actions remain canonical.
 

@@ -1,7 +1,7 @@
 /**
- * Workspace contract (full-page workspaces switched from the top step bar).
+ * Workspace contract (full-page workspaces switched from the tabs in the top bar).
  *
- * - `WorkspaceId` names the eight steps. "SOURCES" (01 素材) is the home page and the default.
+ * - `WorkspaceId` names the eight pages; `WorkspaceNav` groups them into five tabs. "SOURCES" (剪輯) is the home page and the default.
  * - `registry.tsx` maps every id to a `WorkspaceEntry`. To convert a legacy dialog into a page:
  *   1. make the component render `<WorkspacePage title actions aside>…</WorkspacePage>` instead of a modal frame,
  *   2. flip its registry entry from kind "dialog" to kind "page" (and drop its `isOpen`).
@@ -28,7 +28,7 @@ export interface WorkspaceContext {
   /** Legacy dialog state (flags and setters) for entries that still open dialogs. */
   views: ProjectViews;
   onProjectUpdated(project: ProjectManifest): void;
-  /** Go back to 01 素材 without consulting the guard (the page has already resolved its own). */
+  /** Go back to 剪輯 without consulting the guard (the page has already resolved its own). */
   close(): void;
   /** Switch step; asks the current page's leave guard first. */
   openWorkspace(id: WorkspaceId): void;
@@ -39,7 +39,7 @@ export interface WorkspaceEntryProps {
 }
 
 export type WorkspaceEntry =
-  /** The 01 page: rendered by the shell itself (asset grid + timeline overview). */
+  /** The 剪輯 page: rendered by the shell itself (asset grid + timeline overview). */
   | { kind: "home" }
   /** A full page below the step bar (replaces the home content). */
   | { kind: "page"; Component: ComponentType<WorkspaceEntryProps> }

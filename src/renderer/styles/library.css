@@ -13,10 +13,6 @@
   max-width: none;
   margin: 12px 0 0;
 }
-.app-content .app-footer {
-  max-width: none;
-  margin: 0;
-}
 
 /* ---- Project hero ---- */
 .project-hero h1 {
@@ -174,17 +170,6 @@
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
-.material-editor-tabs {
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-.material-editor-switcher {
-  display: grid;
-  gap: 4px;
-  min-width: 200px;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
 /* AI actions use the neutral secondary look; no category color. */
 .ai-intro-button {
   color: #edf2f6;

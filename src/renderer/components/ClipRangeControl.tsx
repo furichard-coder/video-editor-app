@@ -22,10 +22,6 @@ export function ClipRangeControl({
   onCommit,
 }: ClipRangeControlProps) {
   const minGap = minimumRangeMs ?? Math.min(1_000, Math.max(100, durationMs / 10));
-  const safeDuration = Math.max(durationMs, minGap);
-  const inPercent = (range.inMs / safeDuration) * 100;
-  const outPercent = (range.outMs / safeDuration) * 100;
-
   const changeIn = (value: number) => {
     onChange({ inMs: Math.min(value, range.outMs - minGap), outMs: range.outMs }, "IN");
   };
@@ -59,38 +55,62 @@ export function ClipRangeControl({
           onComplete={() => onCommit?.(range)}
         />
       )}
-      <div
-        className="dual-range"
-        style={{ "--range-in": `${inPercent}%`, "--range-out": `${outPercent}%` } as React.CSSProperties}
-      >
-        <div className="range-track" />
-        <div className="range-selection" />
-        <input
-          aria-label="片段起點"
-          type="range"
-          min={0}
-          max={safeDuration}
-          step={100}
-          value={range.inMs}
-          onChange={(event) => changeIn(Number(event.target.value))}
-          onPointerUp={() => onCommit?.(range)}
-          onKeyUp={() => onCommit?.(range)}
-          onBlur={() => onCommit?.(range)}
-        />
-        <input
-          aria-label="片段停止點"
-          type="range"
-          min={0}
-          max={safeDuration}
-          step={100}
-          value={range.outMs}
-          onChange={(event) => changeOut(Number(event.target.value))}
-          onPointerUp={() => onCommit?.(range)}
-          onKeyUp={() => onCommit?.(range)}
-          onBlur={() => onCommit?.(range)}
-        />
-      </div>
+      <DualRange durationMs={durationMs} range={range} minGap={minGap} onChange={onChange} onCommit={onCommit} />
       {!compact && <small>拖曳左右把手設定這支影片的使用起點與停止點</small>}
+    </div>
+  );
+}
+
+/** Two handles on one bar: where the clip starts and where it ends. */
+export function DualRange({
+  durationMs,
+  range,
+  minGap = Math.min(1_000, Math.max(100, durationMs / 10)),
+  label = "片段",
+  onChange,
+  onCommit,
+}: Pick<ClipRangeControlProps, "durationMs" | "range" | "onChange" | "onCommit"> & {
+  minGap?: number;
+  label?: string;
+}) {
+  const safeDuration = Math.max(durationMs, minGap);
+  const inPercent = (range.inMs / safeDuration) * 100;
+  const outPercent = (range.outMs / safeDuration) * 100;
+  const changeIn = (value: number) =>
+    onChange({ inMs: Math.min(value, range.outMs - minGap), outMs: range.outMs }, "IN");
+  const changeOut = (value: number) =>
+    onChange({ inMs: range.inMs, outMs: Math.max(value, range.inMs + minGap) }, "OUT");
+  return (
+    <div
+      className="dual-range"
+      style={{ "--range-in": `${inPercent}%`, "--range-out": `${outPercent}%` } as React.CSSProperties}
+    >
+      <div className="range-track" />
+      <div className="range-selection" />
+      <input
+        aria-label={`${label}起點`}
+        type="range"
+        min={0}
+        max={safeDuration}
+        step={100}
+        value={range.inMs}
+        onChange={(event) => changeIn(Number(event.target.value))}
+        onPointerUp={() => onCommit?.(range)}
+        onKeyUp={() => onCommit?.(range)}
+        onBlur={() => onCommit?.(range)}
+      />
+      <input
+        aria-label={`${label}停止點`}
+        type="range"
+        min={0}
+        max={safeDuration}
+        step={100}
+        value={range.outMs}
+        onChange={(event) => changeOut(Number(event.target.value))}
+        onPointerUp={() => onCommit?.(range)}
+        onKeyUp={() => onCommit?.(range)}
+        onBlur={() => onCommit?.(range)}
+      />
     </div>
   );
 }

@@ -12,7 +12,6 @@
   z-index: 140;
 }
 .preview-modal,
-.playlist-modal,
 .photo-insertion-modal {
   width: min(1180px, 96vw);
   max-height: 92vh;

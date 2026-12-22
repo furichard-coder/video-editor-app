@@ -2,11 +2,8 @@ import type { ReactNode } from "react";
 import { DEFAULT_IMAGE_DURATION_MS, type SourceAsset } from "../../../shared/domain";
 import { retainedDurationMs } from "../../../shared/editing-rules";
 import type { AssetCardInsertion } from "../../components/AssetCard";
-import { ClipRangeControl } from "../../components/ClipRangeControl";
 import { formatBytes, formatDate, formatDuration, formatResolution } from "../../format";
 import {
-  IconArrowDown,
-  IconArrowUp,
   IconClose,
   IconExternalLink,
   IconImagePlus,
@@ -14,7 +11,6 @@ import {
   IconMaximize,
   IconScissors,
   IconSparkles,
-  IconTrash,
   IconVolume,
 } from "../../ui/icons";
 import { GATE_LABELS, type ClipEditing, type GateKey } from "./useClipEditing";
@@ -30,8 +26,6 @@ interface ClipInspectorProps {
   asset: SourceAsset;
   index: number;
   editing: ClipEditing;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
   externalOpening: boolean;
   mediaInsertions: AssetCardInsertion[];
   availableMediaCount: number;
@@ -40,14 +34,12 @@ interface ClipInspectorProps {
   outputRangeScopeLabel?: string;
   /** Optional close button (drawer mode). */
   onClose?: () => void;
-  onMove(assetId: string, delta: -1 | 1): void;
   onOpen(asset: SourceAsset): void;
   onOpenExternalDirect(asset: SourceAsset): void;
   onOpenExternalOptions(asset: SourceAsset): void;
   onOpenVolume(asset: SourceAsset): void;
   onOpenMaterialAnalysis(asset: SourceAsset): void;
   onOpenMediaInsertion(asset: SourceAsset): void;
-  onRemove(asset: SourceAsset): void;
 }
 
 function Section({
@@ -74,15 +66,13 @@ function Section({
 }
 
 /**
- * Right column of 01 素材. Every control that used to sit on the asset card lives here, bound to the
+ * 更多設定 of 剪輯: everything that is not needed for basic cutting, bound to the
  * selected asset with the same handlers (see useClipEditing).
  */
 export function ClipInspector({
   asset,
   index,
   editing,
-  canMoveUp,
-  canMoveDown,
   externalOpening,
   mediaInsertions,
   availableMediaCount,
@@ -90,17 +80,15 @@ export function ClipInspector({
   outputRanges,
   outputRangeScopeLabel,
   onClose,
-  onMove,
   onOpen,
   onOpenExternalDirect,
   onOpenExternalOptions,
   onOpenVolume,
   onOpenMaterialAnalysis,
   onOpenMediaInsertion,
-  onRemove,
 }: ClipInspectorProps) {
   const isVideo = asset.kind === "VIDEO";
-  const { range, mainAudioGates } = editing;
+  const { mainAudioGates } = editing;
   const durationMs = asset.mediaInfo?.durationMs;
   const displayTime = asset.mediaInfo?.captureTime ?? asset.fileCreatedAt ?? asset.fileModifiedAt;
   const codec = [asset.mediaInfo?.videoCodec, asset.mediaInfo?.audioCodec].filter(Boolean).join(" / ");
@@ -116,28 +104,8 @@ export function ClipInspector({
   return (
     <div className="sw-inspector">
       <header className="sw-panel-header">
-        <h2>片段設定</h2>
+        <h2>更多設定</h2>
         <div className="sw-inspector__header-actions">
-          <button
-            className="btn btn--quiet btn--sm btn--icon"
-            type="button"
-            disabled={!canMoveUp}
-            title="上移"
-            aria-label={`上移 ${asset.fileName}`}
-            onClick={() => onMove(asset.id, -1)}
-          >
-            <IconArrowUp />
-          </button>
-          <button
-            className="btn btn--quiet btn--sm btn--icon"
-            type="button"
-            disabled={!canMoveDown}
-            title="下移"
-            aria-label={`下移 ${asset.fileName}`}
-            onClick={() => onMove(asset.id, 1)}
-          >
-            <IconArrowDown />
-          </button>
           {onClose && (
             <button
               className="btn btn--quiet btn--sm btn--icon sw-inspector__close"
@@ -202,21 +170,10 @@ export function ClipInspector({
         </div>
 
         {isVideo ? (
-          <Section icon={<IconScissors />} title="片段範圍">
-            {range && durationMs ? (
-              <ClipRangeControl
-                durationMs={durationMs}
-                range={range}
-                showTimeFields
-                onChange={editing.updateRange}
-                onCommit={(next) => void editing.commitRange(next)}
-              />
-            ) : null}
+          <Section icon={<IconScissors />} title="剪掉中間、局部放大">
             {asset.mainExclusionRanges?.length ? (
-              <p className={`main-exclusion-status ${retainedDurationMs(asset) === 0 ? "is-fully-excluded" : ""}`}>
-                {retainedDurationMs(asset) === 0
-                  ? "此素材有效範圍已全部排除，不參與正片輸出"
-                  : `正片排除 ${asset.mainExclusionRanges.length} 段 · 保留 ${formatDuration(retainedDurationMs(asset))}`}
+              <p className="main-exclusion-status">
+                {`正片排除 ${asset.mainExclusionRanges.length} 段 · 保留 ${formatDuration(retainedDurationMs(asset))}`}
               </p>
             ) : null}
             <button
@@ -419,17 +376,6 @@ export function ClipInspector({
             </div>
           </dl>
         </Section>
-
-        <button
-          className="btn btn--quiet btn--sm btn--danger sw-remove"
-          type="button"
-          onClick={() => onRemove(asset)}
-          title="只從正片排除，不刪除來源檔"
-          aria-label={`從正片移除 ${asset.fileName}`}
-        >
-          <IconTrash />
-          從正片移除
-        </button>
       </div>
     </div>
   );

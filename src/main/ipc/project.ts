@@ -23,6 +23,7 @@ import type {
   ZoomSegment,
 } from "../../shared/domain";
 import type { TypedIpcMain } from "./typed";
+import { SharedJobs } from "./shared-jobs";
 import { sendIpcEvent } from "./typed";
 import type { ProjectAdmission } from "./project-admission";
 import { MediaRelink } from "../services/media-relink";
@@ -54,7 +55,7 @@ export interface ProjectIpcDeps {
 
 /** The same project operations the dialogs lead to, for callers that already know the path (the command layer). */
 export interface ProjectFileActions {
-  importMedia: (paths: string[]) => Promise<ImportResult>;
+  importMedia: (paths: string[], report?: (progress: ImportProgress) => void) => Promise<ImportResult>;
   openProject: (filePath: string) => Promise<ProjectFileResult>;
   saveProjectAs: (filePath: string) => Promise<ProjectFileResult>;
   relinkFolder: (folder: string) => Promise<RelinkResult>;
@@ -72,7 +73,7 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   const { runProjectScopedJob } = admission;
   const mediaRelink = new MediaRelink(store);
   let importController: AbortController | undefined;
-  const previewControllers = new Map<string, AbortController>();
+  const previewJobs = new SharedJobs();
 
   const importPaths = (
     paths: string[],
@@ -326,55 +327,34 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
     if (!SORT_MODES.has(sortMode)) throw new Error("排序模式無效。");
     return store.setSortMode(sortMode);
   });
+  const clipKey = (kind: string, assetId: string, inMs: number, outMs: number) =>
+    `${assetId}:${kind}:${Math.round(inMs)}:${Math.round(outMs)}`;
   ipcMain.handleProject("preview:ensure", async (_event, assetId: string, variant: PreviewVariant) => {
     if (!PREVIEW_VARIANTS.has(variant)) throw new Error("預覽類型無效。");
-    const key = `${assetId}:${variant}`;
-    previewControllers.get(key)?.abort();
-    const controller = new AbortController();
-    previewControllers.set(key, controller);
-    try {
-      return await previews.ensure(assetId, variant, controller.signal);
-    } finally {
-      if (previewControllers.get(key) === controller) previewControllers.delete(key);
-    }
+    return previewJobs.run(`${assetId}:${variant}`, (signal) => previews.ensure(assetId, variant, signal));
   });
-  ipcMain.handle("preview:cancel", (_event, assetId: string, variant: PreviewVariant) => {
-    previewControllers.get(`${assetId}:${variant}`)?.abort();
-  });
-  ipcMain.handleProject("preview:ensure-clip", async (_event, assetId: string, inMs: number, outMs: number) => {
-    const key = `${assetId}:VIDEO_CLIP_PROXY:${Math.round(inMs)}:${Math.round(outMs)}`;
-    previewControllers.get(key)?.abort();
-    const controller = new AbortController();
-    previewControllers.set(key, controller);
-    try {
-      return await previews.ensureClip(assetId, inMs, outMs, controller.signal);
-    } finally {
-      if (previewControllers.get(key) === controller) previewControllers.delete(key);
-    }
-  });
-  ipcMain.handle("preview:cancel-clip", (_event, assetId: string, inMs: number, outMs: number) => {
-    previewControllers.get(`${assetId}:VIDEO_CLIP_PROXY:${Math.round(inMs)}:${Math.round(outMs)}`)?.abort();
-  });
-  ipcMain.handleProject(
-    "preview:ensure-intro-thumbnail",
-    async (_event, assetId: string, inMs: number, outMs: number) => {
-      const key = `${assetId}:INTRO_THUMBNAIL:${Math.round(inMs)}:${Math.round(outMs)}`;
-      previewControllers.get(key)?.abort();
-      const controller = new AbortController();
-      previewControllers.set(key, controller);
-      try {
-        return await previews.ensureIntroThumbnail(assetId, inMs, outMs, controller.signal);
-      } finally {
-        if (previewControllers.get(key) === controller) previewControllers.delete(key);
-      }
-    },
+  ipcMain.handle("preview:cancel", (_event, assetId: string, variant: PreviewVariant) =>
+    previewJobs.cancel(`${assetId}:${variant}`),
+  );
+  ipcMain.handleProject("preview:ensure-clip", (_event, assetId: string, inMs: number, outMs: number) =>
+    previewJobs.run(clipKey("VIDEO_CLIP_PROXY", assetId, inMs, outMs), (signal) =>
+      previews.ensureClip(assetId, inMs, outMs, signal),
+    ),
+  );
+  ipcMain.handle("preview:cancel-clip", (_event, assetId: string, inMs: number, outMs: number) =>
+    previewJobs.cancel(clipKey("VIDEO_CLIP_PROXY", assetId, inMs, outMs)),
+  );
+  ipcMain.handleProject("preview:ensure-intro-thumbnail", (_event, assetId: string, inMs: number, outMs: number) =>
+    previewJobs.run(clipKey("INTRO_THUMBNAIL", assetId, inMs, outMs), (signal) =>
+      previews.ensureIntroThumbnail(assetId, inMs, outMs, signal),
+    ),
   );
 
   return {
     hasActiveImport: () => Boolean(importController),
-    activePreviewCount: () => previewControllers.size,
+    activePreviewCount: () => previewJobs.size,
     files: {
-      importMedia: (paths) => importPaths(paths, store.getProjectContext()),
+      importMedia: (paths, report) => importPaths(paths, store.getProjectContext(), report),
       openProject: async (filePath) => {
         assertNoRunningProjectJobs();
         return openProjectAt(filePath);

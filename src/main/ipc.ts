@@ -1,6 +1,8 @@
 import { IpcActivityGate } from "./services/ipc-activity-gate";
 import { ipcTrust } from "./services/ipc-trust";
+import path from "node:path";
 import { app, BrowserWindow, ipcMain as electronIpcMain } from "electron";
+import { isLocalAbsolutePath } from "../shared/local-path";
 import { ConcatRenderService } from "./services/concat-render";
 import { IntroAnalyzer } from "./services/intro-analyzer";
 import { PreviewCache } from "./services/preview-cache";
@@ -218,6 +220,26 @@ export function registerIpc(
     bgm,
     externalPlayers,
     musicSuggestions,
+  });
+  ipcMain.handle("source:import-dropped", async (event, paths: string[]) => {
+    if (!paths.length || !paths.every((item) => typeof item === "string" && isLocalAbsolutePath(item)))
+      throw new Error("只能拖入這台電腦上的檔案或資料夾，不支援網路路徑。");
+    const isMusic = (item: string) => path.extname(item).toLowerCase() === ".mp3";
+    const music = paths.filter(isMusic);
+    const footage = paths.filter((item) => !isMusic(item));
+    const media = footage.length
+      ? await projectIpc.files.importMedia(footage, (progress) => {
+          if (!event.sender.isDestroyed())
+            sendIpcEvent(event.sender, "import:progress", { ...progress, ...store.getProjectContext() });
+        })
+      : undefined;
+    const added = music.length ? await bgmIpc.importFiles(music) : undefined;
+    return {
+      project: store.getProject(),
+      media,
+      musicAddedCount: added?.addedCount ?? 0,
+      errors: [...(media?.errors ?? []), ...(added?.errors ?? [])],
+    };
   });
   registerSubtitleIpc({
     ipcMain,

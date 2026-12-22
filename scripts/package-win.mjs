@@ -128,7 +128,7 @@ await writeFile(
     "- Enhanced／Virtual 音訊是在已完成影片後獨立處理，影片 stream copy 不重新編碼；若音訊階段失敗，Resume 可沿用已完成的影片 master。",
     "- 正片安插與片頭的每次照片預設啟用相機快門 SFX；SFX 與 BGM 可獨立複選。同一首 BGM 會跨連續照片／影片延續播放，短曲會以平滑循環補足。",
     "- 放大預覽若同一來源有多個插入實例，会要求明确选择实例后才套用该次 SFX／BGM，不会猜测或把一个实例设定套到另一个。",
-    "- 『iPhone 遠端』只在使用者主动开启时绑定一个私人 LAN IP；QR 为十分钟单次配对。手机可看转档状态并安全开始、分段边界暂停、继续或二次确认取消，断线不会中止 Windows 转档。",
+    "- 『遠端控制』只在使用者主动开启时绑定一个私人 LAN IP；QR 为十分钟单次配对。手机可看转档状态并安全开始、分段边界暂停、继续或二次确认取消，断线不会中止 Windows 转档。",
     "- 远端不提供来源／输出文件浏览，不直接控制 FFmpeg，也不开放 Internet；外网请使用 VPN／Tailscale 类型安全连接，不要直接做 port forwarding。",
     "- Audio Processing 可复用既有 H.264 Proxy Video，并从当前播放头建立约 20 秒原始高品质音讯试听 cache；A/B 保留同一播放头，Preview cache 不用于正式输出。",
     "- 正片、片頭與 Shorts 轉檔預設 H.265／HEVC；若舊裝置無法播放，可改選 H.264／AVC。",

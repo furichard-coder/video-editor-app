@@ -44,10 +44,6 @@
   outline: 2px solid var(--focus-color);
   outline-offset: 2px;
 }
-.asset-card.is-drag-armed {
-  border-color: var(--accent);
-  cursor: grab;
-}
 .asset-card.is-dragging {
   opacity: 0.48;
   cursor: grabbing;
@@ -142,8 +138,7 @@
 .asset-card:hover .card-menu,
 .asset-card:focus-within .drag-sort-hint,
 .asset-card:focus-within .card-play-button,
-.asset-card:focus-within .card-menu,
-.asset-card.is-drag-armed .drag-sort-hint {
+.asset-card:focus-within .card-menu {
   opacity: 1;
 }
 .drag-sort-hint {
@@ -163,10 +158,6 @@
 .drag-sort-hint svg {
   width: 14px;
   height: 14px;
-}
-.drag-sort-hint.is-armed {
-  color: var(--accent-dark);
-  background: var(--accent);
 }
 .card-play-button {
   left: 50%;
@@ -231,6 +222,9 @@
   to {
     transform: rotate(360deg);
   }
+}
+.card-trim {
+  padding: 4px 10px 0;
 }
 .asset-body {
   padding: 8px 10px 10px;
@@ -364,10 +358,6 @@
   color: var(--warning);
   background: var(--warning-bg);
   font-size: var(--fs-xs);
-}
-.main-exclusion-status.is-fully-excluded {
-  color: var(--danger-text);
-  background: var(--danger-bg);
 }
 .asset-facts {
   margin: 0;

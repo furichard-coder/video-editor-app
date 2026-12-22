@@ -1286,6 +1286,13 @@ export interface ImportResult {
   addedAssetIds: string[];
 }
 
+export interface DroppedImportResult {
+  project: ProjectManifest;
+  media?: ImportResult;
+  musicAddedCount: number;
+  errors: string[];
+}
+
 export interface ClipCopyResult {
   project: ProjectManifest;
   /** The new clip. */
@@ -2512,6 +2519,8 @@ export interface AppApi {
   setZoomSegments(assetId: string, segments: ZoomSegment[]): Promise<ZoomSegmentUpdateResult>;
   placeAsset(assetId: string, placement: PlacementRequest): Promise<ProjectManifest>;
   moveTimelineAsset(assetId: string, toIndex: number): Promise<ProjectManifest>;
+  /** Files or folders dragged in from the file manager; music becomes background music. */
+  importDropped?(files: readonly File[]): Promise<DroppedImportResult>;
   /** Repeats a clip right after itself, or cuts it in two at a time in its source video. */
   copyTimelineAsset?(assetId: string, splitAtMs?: number): Promise<ClipCopyResult>;
   setTimelineTransitionSeconds?(seconds: TransitionDurationSec): Promise<ProjectManifest>;

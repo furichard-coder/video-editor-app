@@ -56,6 +56,7 @@ export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = 
   "main:remove-media-insertion": [text],
   "main:move-media-insertion": [text, finite],
   "source:set-volume-segments": [text, list],
+  "source:import-dropped": [list],
   "main:set-exclusion-ranges": [text, list],
   "main:set-zoom-segments": [text, list],
   "project:place-asset": [text, record],

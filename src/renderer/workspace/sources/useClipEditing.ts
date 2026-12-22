@@ -1,12 +1,12 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 import type { PreviewRange, ProjectManifest, SourceAsset } from "../../../shared/domain";
 import { normalizeAudioTrackGates } from "../../../shared/insertion-audio-plan";
 import { userErrorMessage } from "../../user-error";
 
 interface Options {
   asset: SourceAsset;
-  /** The viewer's <video>; seeked when the IN/OUT handles move. */
-  videoRef: RefObject<HTMLVideoElement | null>;
+  /** Shows the frame at a moment of the source while an IN/OUT handle moves. */
+  onShowFrame(sourceMs: number): void;
   onAssetUpdated(asset: SourceAsset): void;
   onProjectUpdated(project: ProjectManifest): void;
 }
@@ -23,7 +23,7 @@ function rangeOf(asset: SourceAsset): PreviewRange | undefined {
  * Editing state and handlers of the selected clip. These are the handlers that used to live inside
  * AssetCard (same IPC calls, same notices); the inspector and the viewer share one instance.
  */
-export function useClipEditing({ asset, videoRef, onAssetUpdated, onProjectUpdated }: Options) {
+export function useClipEditing({ asset, onShowFrame, onAssetUpdated, onProjectUpdated }: Options) {
   const [range, setRange] = useState<PreviewRange | undefined>(() => rangeOf(asset));
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
@@ -50,8 +50,7 @@ export function useClipEditing({ asset, videoRef, onAssetUpdated, onProjectUpdat
 
   const updateRange = (next: PreviewRange, changed: "IN" | "OUT") => {
     setRange(next);
-    const player = videoRef.current;
-    if (player) player.currentTime = (changed === "IN" ? next.inMs : Math.max(next.inMs, next.outMs - 500)) / 1000;
+    onShowFrame(changed === "IN" ? next.inMs : Math.max(next.inMs, next.outMs - 100));
   };
 
   const commitRange = async (next: PreviewRange) => {

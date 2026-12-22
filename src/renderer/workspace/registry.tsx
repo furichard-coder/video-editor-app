@@ -80,7 +80,7 @@ export const WORKSPACE_REGISTRY: Record<WorkspaceId, WorkspaceEntry> = {
   AI_PUBLISH: { kind: "page", Component: AiPublishPage },
 };
 
-/** Step shown as current: the open page, else the first open dialog step, else 01 素材. */
+/** The open page, else the first open dialog, else 剪輯. */
 export function currentWorkspace(activeWorkspace: WorkspaceId, views: ProjectViews): WorkspaceId {
   if (activeWorkspace !== "SOURCES") return activeWorkspace;
   const open = (Object.keys(WORKSPACE_REGISTRY) as WorkspaceId[]).find((id) => {

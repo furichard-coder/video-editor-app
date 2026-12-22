@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectManifest, SourceAsset, ViewMode } from "../../src/shared/domain";
+import { FilmClock } from "../../src/renderer/film/film-clock";
+import { buildTimelineOverview } from "../../src/renderer/film/film-model";
 import { AssetGrid, nextSelectionIndex } from "../../src/renderer/app/AssetGrid";
 import { SourcesWorkspace, type SourcesWorkspaceProps } from "../../src/renderer/workspace/sources/SourcesWorkspace";
 
@@ -46,7 +48,14 @@ const project = {
   sources: clips,
   timelineOrder: clips.map((item) => item.id),
   pendingAssetIds: [],
-  subtitleCues: [{ id: "cue", sourceAssetId: "a", startMs: 0, endMs: 1_000, text: "x" }],
+  subtitleCues: [{ id: "cue", sourceAssetId: "a", startMs: 0, endMs: 1_000, text: "x", reviewStatus: "CONFIRMED" }],
+  timelineTransitionSeconds: 0,
+  excludedMainAssetIds: [],
+  mediaInsertions: [],
+  introSegments: [],
+  introSegmentMaxDurationMs: 15_000,
+  photoSoundEffect: { displayName: "快門", volumePercent: 70 },
+  bgmTracks: [],
 } as unknown as ProjectManifest;
 
 function installApi() {
@@ -67,6 +76,9 @@ function installApi() {
     setImageDuration: vi.fn(),
     setPhotoSoundEnabled: vi.fn(),
     setDubWithBgm: vi.fn(),
+    getUserPreferences: vi.fn(async () => ({})),
+    setVolumeSegments: vi.fn(async () => clips[1]),
+    copyTimelineAsset: vi.fn(async () => ({ project, assetId: "b" })),
   };
   Object.defineProperty(window, "sourceApp", { configurable: true, value: api });
   return api;
@@ -99,6 +111,8 @@ function gridProps(viewMode: ViewMode, selectedAssetId: string | undefined, onSe
     onGridDragStart: noop,
     onGridDragEnter: noop,
     onGridDragEnd: noop,
+    onTrimPreview: vi.fn(),
+    onTrim: vi.fn(),
   };
 }
 
@@ -150,19 +164,44 @@ describe("AssetGrid selection", () => {
     expect(screen.getByRole("article", { name: "照片 c.jpg，順序 3" })).toHaveClass("is-selected");
   });
 
-  it("keeps cards to thumbnail and basic info: status icons only, no editing controls", () => {
+  it("keeps cards to thumbnail, basic info and the trim handles", () => {
     render(<AssetGrid {...gridProps("GRID", "a")} />);
     const card = screen.getByRole("article", { name: "影片 a.mp4，順序 1" });
     expect(within(card).getByText("a.mp4")).toBeInTheDocument();
-    // trimmed: used / original duration plus a range line
+    // trimmed: used / original duration
     expect(within(card).getByText("0:10 / 0:20")).toBeInTheDocument();
-    expect(card.querySelector(".card-range i")).not.toBeNull();
     expect(within(card).getByLabelText("已修剪")).toBeInTheDocument();
     expect(within(card).getByLabelText("字幕 3 則")).toBeInTheDocument();
     expect(within(card).getByLabelText("原音已關閉")).toBeInTheDocument();
     expect(within(card).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(card).queryByRole("slider")).not.toBeInTheDocument();
+    expect(within(card).getAllByRole("slider")).toHaveLength(2);
     expect(within(card).queryByText(/影格分析|音量|安插/)).not.toBeInTheDocument();
+  });
+
+  it("trims on the card: shows the frame while a handle moves, saves when it is let go", () => {
+    const props = gridProps("GRID", "a");
+    render(<AssetGrid {...props} />);
+    const start = screen.getByLabelText("a.mp4 起點");
+    fireEvent.change(start, { target: { value: "3000" } });
+    expect(props.onTrimPreview).toHaveBeenLastCalledWith("a", 3000);
+    expect(props.onTrim).not.toHaveBeenCalled();
+    fireEvent.pointerUp(start);
+    expect(props.onTrim).toHaveBeenCalledWith("a", { inMs: 3000, outMs: 12_000 });
+    fireEvent.change(screen.getByLabelText("a.mp4 停止點"), { target: { value: "9000" } });
+    expect(props.onTrimPreview).toHaveBeenLastCalledWith("a", 8900);
+  });
+
+  it("picks the card up from anywhere except the trim handles and the menu", () => {
+    const onGridDragStart = vi.fn();
+    render(<AssetGrid {...gridProps("GRID", "a")} onGridDragStart={onGridDragStart} />);
+    const card = screen.getByRole("article", { name: "影片 a.mp4，順序 1" });
+    const dataTransfer = { setData: vi.fn() };
+    fireEvent.pointerDown(screen.getByLabelText("a.mp4 起點"));
+    fireEvent.dragStart(card, { dataTransfer });
+    expect(onGridDragStart).not.toHaveBeenCalled();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "播放 a.mp4" }));
+    fireEvent.dragStart(card, { dataTransfer });
+    expect(onGridDragStart).toHaveBeenCalledWith("a");
   });
 
   it("renders a compact 40px list row with number, name, duration and status icons", () => {
@@ -178,10 +217,14 @@ describe("AssetGrid selection", () => {
   });
 });
 
-describe("SourcesWorkspace inspector", () => {
+describe("SourcesWorkspace", () => {
   function renderWorkspace(overrides: Partial<SourcesWorkspaceProps> = {}) {
     const props: SourcesWorkspaceProps = {
       ...gridProps("GRID", "a"),
+      film: buildTimelineOverview(project),
+      clock: new FilmClock(),
+      wideLibrary: false,
+      onError: vi.fn(),
       onSelectedAssetChange: vi.fn(),
       insertionDataByAsset: new Map(),
       outputRangesByAsset: new Map(),
@@ -202,20 +245,24 @@ describe("SourcesWorkspace inspector", () => {
     return { props, ...render(<SourcesWorkspace {...props} />) };
   }
 
-  it("binds the inspector to the selected asset and follows the selection", () => {
+  const openMore = () => {
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
+    return screen.getByRole("complementary", { name: "更多設定" });
+  };
+
+  it("keeps the tools and 更多設定 on the selected clip", () => {
     installApi();
     const { props, rerender } = renderWorkspace();
-    const inspector = screen.getByRole("complementary", { name: "片段設定" });
-    expect(within(inspector).getByText("a.mp4")).toBeInTheDocument();
-    expect(within(inspector).getByRole("button", { name: "從正片移除 a.mp4" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(within(openMore()).getByText("a.mp4")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("article", { name: "影片 b.mp4，順序 2" }));
     expect(props.onSelectedAssetChange).toHaveBeenCalledWith("b");
+    // The film goes to the start of the clip that was chosen.
+    expect(props.clock.get().timeMs).toBe(10_000);
     rerender(<SourcesWorkspace {...props} selectedAssetId="b" />);
-    expect(
-      within(screen.getByRole("complementary", { name: "片段設定" })).getByRole("button", {
-        name: "從正片移除 b.mp4",
-      }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "從正片移除 b.mp4" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   });
 
   it("falls back to the first clip when nothing is selected", () => {
@@ -227,7 +274,7 @@ describe("SourcesWorkspace inspector", () => {
   it("an audio-track toggle in the inspector calls setMainAudioGates and updates the project", async () => {
     const api = installApi();
     const { props } = renderWorkspace();
-    const inspector = screen.getByRole("complementary", { name: "片段設定" });
+    const inspector = openMore();
     expect(within(inspector).getByRole("checkbox", { name: "原音" })).not.toBeChecked();
     fireEvent.click(within(inspector).getByRole("checkbox", { name: "BGM" }));
     await waitFor(() =>
@@ -243,21 +290,71 @@ describe("SourcesWorkspace inspector", () => {
     expect(within(inspector).queryByText(/[✓–]/)).not.toBeInTheDocument();
   });
 
-  it("changing IN in the inspector persists the range through setPreviewRange", async () => {
+  it("sets start and end under the film by dragging, stepping or typing", async () => {
     const api = installApi();
     const { props } = renderWorkspace();
-    const inHandle = within(screen.getByRole("complementary", { name: "片段設定" })).getByLabelText("片段起點");
-    fireEvent.change(inHandle, { target: { value: "3000" } });
-    fireEvent.pointerUp(inHandle);
-    await waitFor(() => expect(api.setPreviewRange).toHaveBeenCalledWith("a", { inMs: 3000, outMs: 12_000 }));
-    await waitFor(() => expect(props.onAssetUpdated).toHaveBeenCalled());
-    expect(props.onProjectUpdated).toHaveBeenCalledWith(project);
+    const start = screen.getByLabelText("從這裡開始時間");
+    expect(start).toHaveValue("0:02.00");
+    fireEvent.click(screen.getByRole("button", { name: "剪頭尾" }));
+    const handle = screen.getByLabelText("片段起點");
+    fireEvent.change(handle, { target: { value: "3000" } });
+    expect(props.clock.get().peek).toEqual({ assetId: "a", sourceMs: 3000 });
+    fireEvent.pointerUp(handle);
+    await waitFor(() => expect(api.setPreviewRange).toHaveBeenLastCalledWith("a", { inMs: 3000, outMs: 12_000 }));
+    await waitFor(() => expect(props.onProjectUpdated).toHaveBeenCalledWith(project));
+    fireEvent.click(screen.getByRole("button", { name: "到這裡結束往前 0.1 秒" }));
+    await waitFor(() => expect(api.setPreviewRange).toHaveBeenLastCalledWith("a", { inMs: 3000, outMs: 11_900 }));
+    fireEvent.change(start, { target: { value: "4.5" } });
+    fireEvent.keyDown(start, { key: "Enter" });
+    await waitFor(() => expect(api.setPreviewRange).toHaveBeenLastCalledWith("a", { inMs: 4500, outMs: 11_900 }));
+    // Nonsense puts the old value back.
+    fireEvent.change(start, { target: { value: "abc" } });
+    fireEvent.blur(start);
+    expect(start).toHaveValue("0:04.50");
+  });
+
+  it("splits at the playhead with S, uses a clip again, and says when the playhead is elsewhere", async () => {
+    const api = installApi();
+    const { props } = renderWorkspace();
+    act(() => props.clock.seek(4_000));
+    fireEvent.keyDown(document.body, { key: "s" });
+    // 4 s into the film is 6 s into the source: the clip starts at 2 s.
+    await waitFor(() => expect(api.copyTimelineAsset).toHaveBeenCalledWith("a", 6_000));
+    await waitFor(() => expect(props.onSelectedAssetChange).toHaveBeenCalledWith("b"));
+    fireEvent.click(screen.getByRole("button", { name: "再用一次" }));
+    await waitFor(() => expect(api.copyTimelineAsset).toHaveBeenLastCalledWith("a", undefined));
+    act(() => props.clock.seek(15_000));
+    await waitFor(() => expect(screen.getByRole("button", { name: "分割" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "分割" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("先把播放位置移到這個片段裡");
+    expect(api.copyTimelineAsset).toHaveBeenCalledTimes(2);
+  });
+
+  it("changes the volume of the whole clip and leaves several volume segments to their own editor", async () => {
+    const api = installApi();
+    const { props, rerender } = renderWorkspace();
+    const volume = screen.getByLabelText(/^音量/);
+    fireEvent.change(volume, { target: { value: "150" } });
+    fireEvent.pointerUp(volume);
+    await waitFor(() =>
+      expect(api.setVolumeSegments).toHaveBeenCalledWith("a", [
+        { id: "clip-volume", startMs: 2_000, endMs: 12_000, volumePercent: 150 },
+      ]),
+    );
+    const parts = [
+      { id: "1", startMs: 2_000, endMs: 4_000, volumePercent: 50 },
+      { id: "2", startMs: 5_000, endMs: 6_000, volumePercent: 80 },
+    ];
+    const several = { ...clips[0], volumeSegments: parts };
+    rerender(<SourcesWorkspace {...props} assets={[several, clips[1], clips[2]]} />);
+    fireEvent.click(screen.getByRole("button", { name: "分段音量" }));
+    expect(props.onOpenVolume).toHaveBeenCalledWith(several);
   });
 
   it("routes the tool buttons, reorder and remove to the same handlers the card used", () => {
     installApi();
     const { props } = renderWorkspace();
-    const inspector = screen.getByRole("complementary", { name: "片段設定" });
+    const inspector = openMore();
     fireEvent.click(within(inspector).getByRole("button", { name: /^音量區段/ }));
     expect(props.onOpenVolume).toHaveBeenCalledWith(clips[0]);
     fireEvent.click(within(inspector).getByRole("button", { name: /於影片時段插入照片或影片/ }));
@@ -266,31 +363,70 @@ describe("SourcesWorkspace inspector", () => {
     expect(props.onOpen).toHaveBeenCalledWith(clips[0]);
     fireEvent.click(within(inspector).getByRole("button", { name: "影格分析 → 字幕" }));
     expect(props.onOpenMaterialAnalysis).toHaveBeenCalledWith(clips[0]);
-    expect(within(inspector).getByRole("button", { name: "上移 a.mp4" })).toBeDisabled();
-    fireEvent.click(within(inspector).getByRole("button", { name: "下移 a.mp4" }));
+    expect(screen.getByRole("button", { name: "往前 a.mp4" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "往後 a.mp4" }));
     expect(props.onMove).toHaveBeenCalledWith("a", 1);
-    fireEvent.click(within(inspector).getByRole("button", { name: "從正片移除 a.mp4" }));
+    fireEvent.click(screen.getByRole("button", { name: "從正片移除 a.mp4" }));
     expect(props.onRemove).toHaveBeenCalledWith(clips[0]);
   });
 
   it("shows the photo-only controls for a selected photo", () => {
     installApi();
     renderWorkspace({ selectedAssetId: "c" });
-    const inspector = screen.getByRole("complementary", { name: "片段設定" });
+    const inspector = openMore();
     expect(within(inspector).getByRole("combobox", { name: "c.jpg 照片顯示時間" })).toHaveValue("5000");
     expect(within(inspector).getByRole("checkbox", { name: /預設相機快門音效/ })).toBeChecked();
-    expect(within(inspector).queryByLabelText("片段起點")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "剪頭尾" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "分割" })).not.toBeInTheDocument();
   });
 
-  it("the viewer plays the selected clip's proxy and starts when the card play button is used", async () => {
+  it("plays the film from the preview copies and starts at a clip from its play button", async () => {
     const api = installApi();
     const { props } = renderWorkspace();
     await waitFor(() => expect(api.ensurePreview).toHaveBeenCalledWith("a", "VIDEO_PROXY"));
-    const player = await screen.findByLabelText("素材預覽 a.mp4");
-    expect(player).toHaveAttribute("src", "preview-media://cache/a/VIDEO_PROXY");
-    expect(player).toHaveProperty("muted", true);
-    expect(screen.getByRole("slider", { name: "播放進度" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("素材預覽 a.mp4")).toHaveAttribute(
+      "src",
+      "preview-media://cache/a/VIDEO_PROXY",
+    );
+    // The next clip is loaded ahead, so the cut does not wait.
+    expect(await screen.findByLabelText("素材預覽 b.mp4")).toBeInTheDocument();
+    expect(screen.getByText("x")).toHaveClass("film-caption");
     fireEvent.click(screen.getByRole("button", { name: "播放 b.mp4" }));
     expect(props.onSelectedAssetChange).toHaveBeenCalledWith("b");
+    expect(props.clock.get()).toMatchObject({ timeMs: 10_000, playing: true });
+    fireEvent.keyDown(document.body, { key: " " });
+    expect(props.clock.get().playing).toBe(false);
+    fireEvent.change(screen.getByRole("slider", { name: "播放進度" }), { target: { value: "31000" } });
+    expect(props.onSelectedAssetChange).toHaveBeenLastCalledWith("c");
+  });
+
+  it("lets pictures advance the film and stops at the end", async () => {
+    installApi();
+    const { props } = renderWorkspace();
+    act(() => {
+      props.clock.seek(34_800);
+      props.clock.play();
+    });
+    await waitFor(() => expect(props.clock.get().playing).toBe(false), { timeout: 5000 });
+    expect(props.clock.get().timeMs).toBeGreaterThan(34_900);
+  });
+
+  it("stays with the edited clip when the film changes under a resting playhead", () => {
+    installApi();
+    const { props, rerender } = renderWorkspace({ selectedAssetId: "b" });
+    act(() => props.clock.seek(22_000));
+    const moved = { ...project, timelineOrder: ["b", "a", "c"] } as ProjectManifest;
+    rerender(<SourcesWorkspace {...props} project={moved} film={buildTimelineOverview(moved)} />);
+    expect(props.clock.get().timeMs).toBe(0);
+    act(() => props.clock.showFrame({ assetId: "a", sourceMs: 3_000 }));
+    rerender(<SourcesWorkspace {...props} film={buildTimelineOverview(project)} />);
+    expect(props.clock.get()).toMatchObject({ timeMs: 1_000, peek: undefined });
+  });
+
+  it("gives the whole width to the library when asked", () => {
+    installApi();
+    renderWorkspace({ wideLibrary: true });
+    expect(screen.queryByRole("region", { name: "預覽" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(3);
   });
 });

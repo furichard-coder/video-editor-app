@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type {
   AppApi,
   AiAccountSaveInput,
@@ -146,6 +146,8 @@ const api: AppApi & {
   undoProject: () => invoke("project:undo"),
   redoProject: () => invoke("project:redo"),
   chooseFiles: () => invoke("source:choose-files"),
+  importDropped: (files: readonly File[]) =>
+    invoke("source:import-dropped", files.map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
   chooseFolder: () => invoke("source:choose-folder"),
   chooseIntroFiles: () => invoke("intro:choose-files"),
   cancelImport: () => invoke("source:cancel-import"),

@@ -1,3 +1,4 @@
+import { WorkspaceSubNav } from "../app/WorkspaceNav";
 import { LeaveGuardContext } from "./leave-guard";
 import { WORKSPACE_REGISTRY } from "./registry";
 import type { WorkspaceContext, WorkspaceId } from "./types";
@@ -10,6 +11,7 @@ export function WorkspaceHost({ id, ctx }: { id: WorkspaceId; ctx: WorkspaceCont
   return (
     <LeaveGuardContext.Provider value={ctx.views.registerLeaveGuard}>
       <div className="ws-host">
+        <WorkspaceSubNav active={id} onOpen={ctx.openWorkspace} />
         <Component ctx={ctx} />
       </div>
     </LeaveGuardContext.Provider>

@@ -1,8 +1,8 @@
-import type { ComponentProps } from "react";
 import type {
   PlacementRequest,
   PostSuccessPowerStatus,
   ProjectManifest,
+  RenderClipSelection,
   SourceAsset,
   UserPreferences,
 } from "../../shared/domain";
@@ -12,7 +12,6 @@ import { DisplaySettingsModal } from "../components/DisplaySettingsModal";
 import { ExternalOpenModal } from "../components/ExternalOpenModal";
 import { MediaInsertionModal } from "../components/MediaInsertionModal";
 import { PlayerSettingsModal } from "../components/PlayerSettingsModal";
-import { PlaylistModal } from "../components/PlaylistModal";
 import { RemoteControlModal } from "../components/RemoteControlModal";
 import { VolumeSegmentsModal } from "../components/VolumeSegmentsModal";
 import { WorkspaceDialogs } from "../workspace/WorkspaceHost";
@@ -21,13 +20,7 @@ import { CloseConfirmDialog, LeaveProjectDialog } from "./AppDialogs";
 import type { LeaveAction } from "./types";
 import type { UiPreferences } from "./useUiPreferences";
 import type { ProjectViews } from "./useProjectViews";
-import {
-  ConcatRenderPanel,
-  MaterialAnalysisPanel,
-  MaterialEditorPanel,
-  PlacementPanel,
-  PreviewPanel,
-} from "./WorkspacePanels";
+import { ConcatRenderPanel, MaterialAnalysisPanel, PlacementPanel, PreviewPanel } from "./WorkspacePanels";
 
 export interface ModalHostProps {
   project: ProjectManifest;
@@ -35,7 +28,7 @@ export interface ModalHostProps {
   ui: UiPreferences;
   renderDefaults: UserPreferences["renderDefaults"] | undefined;
   sortedAssets: SourceAsset[];
-  mainClips: ComponentProps<typeof PlaylistModal>["clips"];
+  mainClips: RenderClipSelection[];
   /** Context handed to the registry's dialog entries (see workspace/types.ts). */
   workspace: WorkspaceContext;
   isCurrent(): boolean;
@@ -90,8 +83,6 @@ export function ModalHost({
   closeConfirm,
 }: ModalHostProps) {
   const {
-    showPlaylist,
-    setShowPlaylist,
     showPlayerSettings,
     setShowPlayerSettings,
     showRemoteControl,
@@ -118,16 +109,6 @@ export function ModalHost({
         onAssetUpdated={updateAsset}
         onProjectUpdated={setProject}
       />
-      <MaterialEditorPanel project={project} views={views} assets={sortedAssets} />
-      {showPlaylist && mainClips.length > 0 && (
-        <PlaylistModal
-          assets={project.sources}
-          clips={mainClips}
-          project={project}
-          onClose={() => setShowPlaylist(false)}
-          onAssetUpdated={updateAsset}
-        />
-      )}
       <ConcatRenderPanel project={project} views={views} mainClips={mainClips} onClosed={refreshRenderDefaults} />
       <WorkspaceDialogs ctx={workspace} />
       {showPlayerSettings && <PlayerSettingsModal onClose={() => setShowPlayerSettings(false)} />}

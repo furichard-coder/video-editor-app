@@ -1,14 +1,3 @@
-.app-footer {
-  max-width: 1392px;
-  margin: 0 auto;
-  padding: var(--space-5) 0 32px;
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
-  border-top: 1px solid var(--line);
-  color: #62737e;
-  font-size: var(--fs-xs);
-}
 @media (max-width: 1120px) {
   .hero {
     grid-template-columns: 1fr;
@@ -23,9 +12,6 @@
   .toolbar-actions {
     width: 100%;
     flex-wrap: wrap;
-  }
-  .playlist-layout {
-    grid-template-columns: 240px minmax(0, 1fr);
   }
   .concat-layout {
     grid-template-columns: minmax(0, 1fr) 260px;
