@@ -39,6 +39,7 @@ import type {
   IntroAnalysisProgress,
   IntroSuggestion,
   MainExclusionRange,
+  MainStartCardOptions,
   MainStartCueSettings,
   MaterialSubtitleAnalysisRequest,
   MusicSuggestionRequest,
@@ -142,6 +143,7 @@ interface IpcInvokeContract {
   "source:set-dub-with-bgm": { args: [assetId: string, enabled: boolean]; result: Api<"setDubWithBgm"> };
   "main:set-audio-gates": { args: [assetId: string, gates: AudioTrackGates]; result: Api<"setMainAudioGates"> };
   "main:set-start-cue": { args: [settings: MainStartCueSettings]; result: Api<"setMainStartCue"> };
+  "main:preview-start-card": { args: [card: MainStartCardOptions]; result: Api<"previewMainStartCard"> };
   "main:add-media-insertion": {
     args: [
       anchorVideoAssetId: string,
@@ -417,6 +419,7 @@ export const IPC_CHANNELS = {
   "source:set-dub-with-bgm": "project",
   "main:set-audio-gates": "project",
   "main:set-start-cue": "project",
+  "main:preview-start-card": "handle",
   "main:add-media-insertion": "project",
   "main:update-media-insertion": "project",
   "insertion-audio:set": "project",

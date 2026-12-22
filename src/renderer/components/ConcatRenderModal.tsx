@@ -892,7 +892,7 @@ export function ConcatRenderModal({
         <MainStartCardModal
           value={mainStartCard}
           cue={mainStartCue}
-          backgroundFileName={renderItems.find((item) => item.section === "MAIN")?.fileName}
+          mainBackground={renderItems.find((item) => item.section === "MAIN")}
           introClips={effectiveIntroClips}
           assets={assets}
           onDismiss={() => setShowMainStartCard(false)}

@@ -31,6 +31,7 @@ import type {
   InsertionAudioScope,
   InsertionAudioSettings,
   MainExclusionRange,
+  MainStartCardOptions,
   MainStartCueSettings,
   ZoomSegment,
   PlacementRequest,
@@ -181,6 +182,7 @@ const api: AppApi & {
   setDubWithBgm: (assetId: string, enabled: boolean) => invoke("source:set-dub-with-bgm", assetId, enabled),
   setMainAudioGates: (assetId: string, gates: AudioTrackGates) => invoke("main:set-audio-gates", assetId, gates),
   setMainStartCue: (settings: MainStartCueSettings) => invoke("main:set-start-cue", settings),
+  previewMainStartCard: (card: MainStartCardOptions) => invoke("main:preview-start-card", card),
   addMediaInsertion: (anchorVideoAssetId, insertedAssetId, atMs, sourceRange) =>
     invoke("main:add-media-insertion", anchorVideoAssetId, insertedAssetId, atMs, sourceRange),
   updateMediaInsertion: (insertionId, atMs, sourceRange) =>

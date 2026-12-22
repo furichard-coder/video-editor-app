@@ -16,6 +16,7 @@ import { clipIndexAt, type FilmClip, type OverviewBlock, type TimelineOverviewMo
 import { FrameAt } from "./FrameAt";
 import { useProxyUrl, useThumbnailUrl } from "./media-urls";
 import { playMainStartCue } from "./start-cue";
+import { StartCardPicture, useStartCardLayer } from "./StartCardPicture";
 import { useSoundUrls } from "./sound-urls";
 
 const clampVolume = (percent: number) => Math.max(0, Math.min(1, percent / 100));
@@ -43,15 +44,19 @@ interface Layer {
 /** One clip's picture. The clip on screen and the next one are both mounted, so the cut does not wait for loading. */
 function ClipLayer({
   layer,
+  cardBackground,
   current,
   onError,
 }: {
   layer: Layer;
+  /** The source behind the text when this is the start card. */
+  cardBackground?: SourceAsset;
   current: boolean;
   onError(message: string | undefined): void;
 }) {
   const { url, error } = useProxyUrl(layer.asset);
   const poster = useThumbnailUrl(url ? undefined : layer.asset);
+  const cardLayer = useStartCardLayer(layer.clip.card?.options);
   layer.failed = Boolean(error) || !layer.asset;
   useEffect(() => {
     onError(error);
@@ -59,12 +64,15 @@ function ClipLayer({
   const register = (element: HTMLElement | null) => {
     layer.element = element ?? undefined;
   };
-  if (layer.clip.textLines)
+  if (layer.clip.card)
     return (
-      <div ref={register} className="film-layer film-start-card">
-        {layer.clip.textLines.map((line, index) => (
-          <p key={index}>{line}</p>
-        ))}
+      <div ref={register} className="film-layer">
+        <StartCardPicture
+          card={layer.clip.card.options}
+          layer={cardLayer}
+          background={cardBackground}
+          backgroundMs={layer.clip.card.background?.atMs ?? 0}
+        />
       </div>
     );
   if (!layer.asset || (!url && !current)) return null;
@@ -365,6 +373,7 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
           <ClipLayer
             key={layer.clip.key}
             layer={layer}
+            cardBackground={assets.get(layer.clip.card?.background?.assetId ?? "")}
             current={!peek && layer.clip === clips[index]}
             onError={(message) => setErrors((known) => ({ ...known, [layer.clip.key]: message }))}
           />

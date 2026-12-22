@@ -366,6 +366,9 @@ export const DEFAULT_AUDIO_PROTECTION_OPTIONS: AudioProtectionOptions = {
   peakCeilingDb: -1,
 };
 
+export type MainStartChineseFont = "JHENGHEI_BOLD" | "JHENGHEI" | "KAI" | "MING";
+export type MainStartEnglishFont = "SEGOE_UI" | "ARIAL" | "GEORGIA" | "TIMES" | "SCRIPT";
+
 export interface MainStartCardOptions {
   durationSeconds: number;
   line1: string;
@@ -377,6 +380,21 @@ export interface MainStartCardOptions {
   transitionStyle: MainStartCardTransition;
   /** Empty/undefined keeps the first Main clip; otherwise resolves a current confirmed Intro segment by ID. */
   backgroundIntroSegmentId?: string;
+  /** Lines 3 and 4 are left out when empty. */
+  line3?: string;
+  line4?: string;
+  line3FontSize1080p?: number;
+  line4FontSize1080p?: number;
+  /** Fonts by line (index 0 = first line); a missing choice means the default font. */
+  lineFonts?: { chinese?: MainStartChineseFont; english?: MainStartEnglishFont }[];
+}
+
+/** The text of the start card as the output draws it. */
+export interface MainStartCardLayer {
+  /** Transparent 16:9 picture. */
+  url: string;
+  /** Sentences about chosen fonts this computer does not have. */
+  substituted: string[];
 }
 
 export interface MainStartCueSettings {
@@ -1470,6 +1488,8 @@ export interface ConcatRenderRequest {
   outputToken: string;
   /** Set by the renderer when it reads a photo of this film from a decoded copy: the version of those copies. */
   photoCopyVersion?: string;
+  /** Set by the renderer: hash of the start card's text layer, so a picture made with other lettering is not reused. */
+  startCardText?: string;
   orderedAssetIds: string[];
   clipSelections?: RenderClipSelection[];
   transitionSeconds: TransitionDurationSec;
@@ -2590,6 +2610,7 @@ export interface AppApi {
   setDubWithBgm(assetId: string, enabled: boolean): Promise<ProjectManifest>;
   setMainAudioGates(assetId: string, gates: AudioTrackGates): Promise<ProjectManifest>;
   setMainStartCue(settings: MainStartCueSettings): Promise<ProjectManifest>;
+  previewMainStartCard?(card: MainStartCardOptions): Promise<MainStartCardLayer>;
   addMediaInsertion(
     anchorVideoAssetId: string,
     insertedAssetId: string,

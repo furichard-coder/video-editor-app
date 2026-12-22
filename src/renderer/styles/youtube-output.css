@@ -644,14 +644,15 @@
   line-height: 1.45;
 }
 @media (max-width: 720px) {
-  .main-start-card-form {
-    grid-template-columns: 1fr;
+  .main-start-card-body {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .main-start-card-form > label {
-    grid-column: 1/-1;
+  .main-start-card-side {
+    position: static;
   }
-  .main-start-card-numbers {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .main-start-card-preview {
+    width: min(100%, 60vh);
+    margin: 0 auto;
   }
   .main-start-transition-options {
     grid-template-columns: 1fr;

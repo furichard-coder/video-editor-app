@@ -104,6 +104,13 @@ describe("v0.75 audio-only checkpoint signatures", () => {
     );
   });
 
+  it("does not reuse a picture whose start card was lettered differently", () => {
+    const base = pictureBaseRenderSignature(project, request);
+    const lettered = pictureBaseRenderSignature(project, { ...request, startCardText: "one" });
+    expect(lettered).not.toBe(base);
+    expect(pictureBaseRenderSignature(project, { ...request, startCardText: "two" })).not.toBe(lettered);
+  });
+
   it("re-keys the final sound for another camera sound, and only then", () => {
     const base = pictureBaseRenderSignature(project, request);
     const withPhoto = { ...plan, sfxEvents: [{ source: "PACKAGED_SHUTTER" }] } as unknown as InsertionAudioPlan;
