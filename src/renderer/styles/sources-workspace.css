@@ -178,17 +178,6 @@
   object-fit: contain;
   background: var(--s-media);
 }
-.film-start-card {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 0.5em;
-  color: var(--t1);
-  font-size: var(--fs-xl);
-}
-.film-start-card p {
-  margin: 0;
-}
 .film-layer.is-peek {
   z-index: 3;
 }

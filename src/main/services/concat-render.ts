@@ -102,6 +102,14 @@ import {
 } from "../../shared/insertion-audio-plan";
 import { validateShortsBgm } from "../../shared/shorts-bgm";
 import { normalizeShortsFraming } from "../../shared/shorts-framing";
+import {
+  MAIN_START_CHINESE_FONTS,
+  MAIN_START_ENGLISH_FONTS,
+  MAIN_START_EXTRA_LINE_SIZE,
+  MAIN_START_LINE_COUNT,
+  MAIN_START_LINE_MAX_CHARS,
+} from "../../shared/main-start-card";
+import { buildStartCardAss, writeStartCardAss } from "./start-card";
 import { buildInsertionAudioPostArguments } from "./insertion-audio-render";
 import { DECODED_COPY_VERSION } from "./photo-decoder";
 import { photoSoundKey, type PhotoSoundFile, type PhotoSoundSource } from "./photo-sound";
@@ -166,9 +174,9 @@ export interface ConcatInput {
   shortsFraming?: ShortsFraming;
   mainStartCard?: MainStartCardOptions & {
     sourceDurationMs: number;
-    line1TextFilePath: string;
-    line2TextFilePath: string;
-    fontFilePath: string;
+    /** Subtitle file with the card's text, and its content. */
+    assFilePath: string;
+    assText: string;
   };
   /** Stable identity used only for persistent intermediate checkpoint reuse. */
   checkpointKey?: string;
@@ -365,7 +373,30 @@ export function validateMainStartCardOptions(raw: MainStartCardOptions): MainSta
     throw new Error("提示頁第二行文字須為 1–80 個字且不可換行。");
   if (!integerInRange(raw.line1FontSize1080p, 36, 180) || !integerInRange(raw.line2FontSize1080p, 30, 160))
     throw new Error("提示頁文字大小設定無效。");
-  if (!integerInRange(raw.lineGap1080p, 50, 240)) throw new Error("提示頁兩行文字間距設定無效。");
+  if (!integerInRange(raw.lineGap1080p, 50, 240)) throw new Error("提示頁行距設定無效。");
+  for (const text of [raw.line3, raw.line4])
+    if (
+      text !== undefined &&
+      (typeof text !== "string" || text.length > MAIN_START_LINE_MAX_CHARS || /[\r\n]/.test(text))
+    )
+      throw new Error("提示頁第三、四行文字最多 80 個字且不可換行。");
+  for (const size of [raw.line3FontSize1080p, raw.line4FontSize1080p])
+    if (
+      size !== undefined &&
+      !integerInRange(size, MAIN_START_EXTRA_LINE_SIZE.minimum, MAIN_START_EXTRA_LINE_SIZE.maximum)
+    )
+      throw new Error("提示頁文字大小設定無效。");
+  if (
+    raw.lineFonts !== undefined &&
+    (!Array.isArray(raw.lineFonts) ||
+      raw.lineFonts.length > MAIN_START_LINE_COUNT ||
+      raw.lineFonts.some(
+        (fonts) =>
+          (fonts?.chinese !== undefined && !MAIN_START_CHINESE_FONTS.includes(fonts.chinese)) ||
+          (fonts?.english !== undefined && !MAIN_START_ENGLISH_FONTS.includes(fonts.english)),
+      ))
+  )
+    throw new Error("提示頁字型設定無效。");
   if (!integerInRange(raw.overlayOpacityPercent, 30, 85)) throw new Error("半透明遮罩須為 30%–85%。");
   if (!MAIN_START_TRANSITIONS.has(raw.transitionStyle)) throw new Error("正片開始提示頁轉場選項無效。");
   if (
@@ -383,14 +414,6 @@ export function validateMainStartCardOptions(raw: MainStartCardOptions): MainSta
     line2: raw.line2.trim(),
     backgroundIntroSegmentId: raw.backgroundIntroSegmentId?.trim() || undefined,
   };
-}
-
-function resolveMainStartCardFont(): string {
-  const windowsRoot = process.env.WINDIR || "C:\\Windows";
-  const candidates = ["msjh.ttc", "msyh.ttc", "arial.ttf"].map((name) => path.join(windowsRoot, "Fonts", name));
-  const selected = candidates.find(existsSync);
-  if (!selected) throw new Error("找不到可用的 Windows 標題字型，無法產生正片開始提示頁。");
-  return selected;
 }
 
 function resolveWatermarkFonts(): { chinese: string; english: string } {
@@ -703,16 +726,8 @@ export function buildConcatFilterGraph(
       }
       if (input.mainStartCard) {
         const card = input.mainStartCard;
-        const scale = height / 1080;
-        const line1Size = Math.max(18, Math.round(card.line1FontSize1080p * scale));
-        const line2Size = Math.max(16, Math.round(card.line2FontSize1080p * scale));
-        const lineGap = Math.max(25, Math.round(card.lineGap1080p * scale));
-        const shadow = Math.max(2, Math.round(4 * scale));
-        const fontPath = escapeFfmpegFilterPath(card.fontFilePath);
-        const line1Path = escapeFfmpegFilterPath(card.line1TextFilePath);
-        const line2Path = escapeFfmpegFilterPath(card.line2TextFilePath);
         filters.push(
-          `[${baseVideoLabel}]tpad=stop_mode=clone:stop_duration=7,trim=duration=${ffmpegNumber(input.durationMs / 1000)},drawbox=x=0:y=0:w=iw:h=ih:color=black@${ffmpegNumber(card.overlayOpacityPercent / 100)}:t=fill,drawtext=fontfile='${fontPath}':textfile='${line1Path}':expansion=none:fontcolor=white:fontsize=${line1Size}:x=(w-text_w)/2:y=(h-text_h)/2-${Math.round(lineGap / 2)}:shadowcolor=black@0.85:shadowx=${shadow}:shadowy=${shadow},drawtext=fontfile='${fontPath}':textfile='${line2Path}':expansion=none:fontcolor=white:fontsize=${line2Size}:x=(w-text_w)/2:y=(h-text_h)/2+${Math.round(lineGap / 2)}:shadowcolor=black@0.85:shadowx=${shadow}:shadowy=${shadow},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${index}]`,
+          `[${baseVideoLabel}]tpad=stop_mode=clone:stop_duration=7,trim=duration=${ffmpegNumber(input.durationMs / 1000)},drawbox=x=0:y=0:w=iw:h=ih:color=black@${ffmpegNumber(card.overlayOpacityPercent / 100)}:t=fill,ass=filename='${escapeFfmpegFilterPath(card.assFilePath)}',setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${index}]`,
         );
       }
     }
@@ -1478,6 +1493,8 @@ function legacyInputCheckpointKey(input: ConcatInput, index: number): string {
             overlayOpacityPercent: card.overlayOpacityPercent,
             transitionStyle: card.transitionStyle,
             sourceDurationMs: card.sourceDurationMs,
+            // Older versions knew two lines and one font; anything more never matches their segments.
+            ...(card.line3 || card.line4 || card.lineFonts ? { text: card.assText } : {}),
           },
         }
       : {}),
@@ -1542,9 +1559,8 @@ function legacyLevelOneIdsForProject(
       mainStartCard: {
         ...mainStartCard,
         sourceDurationMs: background.durationMs,
-        line1TextFilePath: "",
-        line2TextFilePath: "",
-        fontFilePath: "",
+        assFilePath: "",
+        assText: "",
       },
     });
   }
@@ -3778,12 +3794,10 @@ export class ConcatRenderService {
         : undefined;
     const parsed = path.parse(outputPath);
     const renderId = randomUUID();
-    const mainStartTextPaths = mainStartCard
-      ? {
-          line1: path.join(parsed.dir, `.${parsed.name}.${renderId}.main-start-line1.txt`),
-          line2: path.join(parsed.dir, `.${parsed.name}.${renderId}.main-start-line2.txt`),
-        }
-      : undefined;
+    const startCardText = mainStartCard ? buildStartCardAss(mainStartCard).content : "";
+    const startCardAssPath = mainStartCard
+      ? path.join(parsed.dir, `.${parsed.name}.${renderId}.main-start-card.ass`)
+      : "";
     const watermarkSettings = normalizeWatermarkSettings(project.watermarkSettings);
     const watermarkActive = request.includeWatermark !== false && watermarkAppliesToPurpose(watermarkSettings, purpose);
     const watermarkTextPaths = watermarkActive
@@ -3921,7 +3935,7 @@ export class ConcatRenderService {
         colorFilters: applyColor ? [...selectedColorPreset.ffmpegFilters] : [],
       };
     });
-    if (mainStartCard && mainStartTextPaths) {
+    if (mainStartCard) {
       const firstMainInput = inputs[outputIntroSegments.length];
       if (!firstMainInput) throw new Error("找不到正片開場素材，無法建立正片開始提示頁。");
       const selectedIntroIndex = mainStartCard.backgroundIntroSegmentId
@@ -3943,9 +3957,8 @@ export class ConcatRenderService {
         mainStartCard: {
           ...mainStartCard,
           sourceDurationMs: backgroundSourceDurationMs,
-          line1TextFilePath: mainStartTextPaths.line1,
-          line2TextFilePath: mainStartTextPaths.line2,
-          fontFilePath: resolveMainStartCardFont(),
+          assFilePath: startCardAssPath,
+          assText: startCardText,
         },
       });
     }
@@ -3977,6 +3990,8 @@ export class ConcatRenderService {
     // The keys identify the original photo, and say so when FFmpeg has to read a copy instead.
     const readablePaths = new Map<ConcatInput, string>();
     delete request.photoCopyVersion;
+    delete request.startCardText;
+    if (startCardText) request.startCardText = createHash("sha256").update(startCardText).digest("hex");
     for (const input of inputs) {
       if (!input.isImage) continue;
       const readable = await this.sources.readablePath(assetsById.get(input.assetId!)!, signal);
@@ -3999,11 +4014,7 @@ export class ConcatRenderService {
           ? {
               mainStartCard: {
                 durationSeconds: card.durationSeconds,
-                line1: card.line1,
-                line2: card.line2,
-                line1FontSize1080p: card.line1FontSize1080p,
-                line2FontSize1080p: card.line2FontSize1080p,
-                lineGap1080p: card.lineGap1080p,
+                text: card.assText,
                 overlayOpacityPercent: card.overlayOpacityPercent,
                 transitionStyle: card.transitionStyle,
                 sourceDurationMs: card.sourceDurationMs,
@@ -4604,12 +4615,7 @@ export class ConcatRenderService {
       await rm(filterScriptPath, { force: true });
       await rm(audioPartialPath, { force: true });
       await rm(audioFilterScriptPath, { force: true });
-      if (mainStartCard && mainStartTextPaths) {
-        await Promise.all([
-          writeFile(mainStartTextPaths.line1, mainStartCard.line1, { encoding: "utf8", flag: "wx" }),
-          writeFile(mainStartTextPaths.line2, mainStartCard.line2, { encoding: "utf8", flag: "wx" }),
-        ]);
-      }
+      if (startCardAssPath) await writeStartCardAss(startCardAssPath, startCardText);
       if (watermarkTextPaths) {
         await Promise.all([
           writeFile(watermarkTextPaths.chinese, watermarkRenderedText(watermarkSettings.chinese), {
@@ -5337,7 +5343,7 @@ export class ConcatRenderService {
       await Promise.all(reducedVoiceFiles.map((file) => cleanup(file)));
       if (!preserveAudioPartial) await cleanup(audioPartialPath);
       await cleanup(audioFilterScriptPath);
-      if (mainStartTextPaths) await Promise.all([cleanup(mainStartTextPaths.line1), cleanup(mainStartTextPaths.line2)]);
+      await cleanup(startCardAssPath);
       if (watermarkTextPaths)
         await Promise.all([cleanup(watermarkTextPaths.chinese), cleanup(watermarkTextPaths.english)]);
       await subtitleCleanup?.().catch((error: unknown) => console.warn("無法清理本次字幕暫存檔案。", error));

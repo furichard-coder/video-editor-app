@@ -9,6 +9,7 @@ import type {
   InsertionAudioSettings,
   IntroSuggestion,
   MainExclusionRange,
+  MainStartCardOptions,
   MainStartCueSettings,
   PlacementRequest,
   PreviewVariant,
@@ -33,6 +34,7 @@ import type { SourceService } from "../services/source-service";
 import { emptyCancelledResult, MEDIA_DIALOG_FILTERS } from "../services/source-service";
 import { PHOTO_SOUND_EXTENSIONS, type PhotoSound } from "../services/photo-sound";
 import type { PreviewCache } from "../services/preview-cache";
+import { previewStartCard } from "../services/start-card";
 import type { UserPreferencesStore } from "../services/user-preferences";
 
 const SORT_MODES = new Set<SortMode>([
@@ -314,6 +316,7 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   ipcMain.handleProject("main:set-start-cue", (_event, settings: MainStartCueSettings) =>
     store.setMainStartCue(settings),
   );
+  ipcMain.handle("main:preview-start-card", (_event, card: MainStartCardOptions) => previewStartCard(card));
   ipcMain.handleProject(
     "main:add-media-insertion",
     (

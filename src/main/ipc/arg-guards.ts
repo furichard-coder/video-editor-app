@@ -53,6 +53,7 @@ export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = 
   "source:set-dub-with-bgm": [text, flag],
   "main:set-audio-gates": [text, record],
   "main:set-start-cue": [record],
+  "main:preview-start-card": [record],
   "main:add-media-insertion": [text, text, finite, optional(record)],
   "main:update-media-insertion": [text, finite, record],
   "insertion-audio:set": [oneOf("INTRO", "MAIN"), text, record],
