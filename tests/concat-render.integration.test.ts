@@ -19,6 +19,7 @@ import { MediaProbe } from "../src/main/services/media-probe";
 import { runProcess } from "../src/main/services/process-runner";
 import { ProjectStore } from "../src/main/services/project-store";
 import { RenderCheckpointStore } from "../src/main/services/render-checkpoint";
+import { readLatestRenderDiagnosticLog } from "../src/main/services/render-diagnostic-log";
 import { SourceService } from "../src/main/services/source-service";
 import { mainRenderSelections } from "../src/shared/editing-rules";
 import { colorPreset } from "../src/shared/color-presets";
@@ -1204,6 +1205,9 @@ describe("concat preview integration", () => {
       // Cancellation can occur after FFmpeg has encoded the last frame; a full-length
       // playable output is still correct when the cancellation was acknowledged.
       expect(result.plannedDurationMs).toBeGreaterThanOrEqual(result.expectedDurationMs);
+      const log = await readLatestRenderDiagnosticLog(store.getRenderStateRoot());
+      expect(log?.outcome).toBe("UNFINISHED");
+      expect(log?.events.at(-1)?.event).toBe("RENDER_CANCELLED");
       const info = await new MediaProbe().probe(cancelledOutput);
       expect(info).toMatchObject({ width: 640, height: 360, videoCodec: "h264", audioCodec: "aac" });
       expect(info.durationMs).toBeGreaterThanOrEqual(300);
@@ -1238,6 +1242,7 @@ describe("concat preview integration", () => {
       expect(info.width).toBe(1280);
       expect(info.height).toBe(720);
       expect(Math.abs(info.durationMs! - 1_500)).toBeLessThanOrEqual(120);
+      expect(await readLatestRenderDiagnosticLog(store.getRenderStateRoot())).toMatchObject({ outcome: "COMPLETED" });
     },
     30_000,
   );

@@ -13,8 +13,9 @@ const FINISHED_LOG_SUFFIX = `.completed${LOG_SUFFIX}`;
 const KEPT_FINISHED_LOGS = 10;
 const DEFAULT_MAX_EVENTS = 200;
 const MAX_DETAIL_CHARS = 280;
-/** The end of an FFmpeg message is usually the reason it failed. */
 const MAX_ERROR_DETAIL_CHARS = 1_000;
+/** What is kept from the start of a longer error; the rest is its end, where FFmpeg gives the reason. */
+const ERROR_HEAD_CHARS = 300;
 
 /** Repeating measurements: thousands per job, they would push every real event out of the list. */
 const NOISE_EVENTS = new Set(["RUNTIME_RESOURCE", "DISK_USAGE", "ADAPTIVE_PAUSED", "WAITING_FOR_MEMORY"]);
@@ -37,7 +38,10 @@ export function shortenPaths(text: string): string {
         rest ? match : "…",
       )
       // "C\:/" is how a path is written inside an FFmpeg filter.
-      .replace(/(?:(?<![A-Za-z])[A-Za-z]\\*:[\\/]+|(?<![\\/:])\\\\)(?:[^\\/:*?"<>|\s][^\\/:*?"<>|\r\n]*[\\/]+)+/g, "")
+      .replace(
+        /(?:(?<![A-Za-z])[A-Za-z]\\*:[\\/]+|(?<![\\/:])[\\/]{2,})(?:[^\\/:*?"<>|\s][^\\/:*?"<>|\r\n]*[\\/]+)+/g,
+        "",
+      )
   );
 }
 
@@ -52,10 +56,16 @@ function shortenPathsDeep(value: unknown): unknown {
 function summarizeDetail(record: Record<string, unknown>): string {
   // `args` is the complete FFmpeg command line: private paths and nothing readable.
   const { at: _at, event: _event, checkpointId: _checkpointId, args: _args, ...rest } = record;
-  const json = JSON.stringify(shortenPathsDeep(rest));
+  const shortened = shortenPathsDeep(rest) as Record<string, unknown>;
+  const json = JSON.stringify(shortened);
   if (json === "{}") return "";
-  const limit = typeof record.error === "string" ? MAX_ERROR_DETAIL_CHARS : MAX_DETAIL_CHARS;
-  return json.length > limit ? `${json.slice(0, limit)}…` : json;
+  const isError = typeof shortened.error === "string";
+  const limit = isError ? MAX_ERROR_DETAIL_CHARS : MAX_DETAIL_CHARS;
+  if (json.length <= limit) return json;
+  const error = JSON.stringify(shortened.error);
+  if (isError && error.length > limit - ERROR_HEAD_CHARS)
+    return `${json.slice(0, ERROR_HEAD_CHARS)}…${error.slice(ERROR_HEAD_CHARS - limit)}`;
+  return `${json.slice(0, limit)}…`;
 }
 
 function parseLine(line: string): (Record<string, unknown> & { at: string; event: string }) | undefined {

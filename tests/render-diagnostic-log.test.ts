@@ -145,6 +145,16 @@ describe("render diagnostic log reader", () => {
     expect(details[2].endsWith("…")).toBe(true);
     expect(details.join()).not.toMatch(/Trips|Work folder|private/);
   });
+
+  it("keeps the end of a long error, where the reason is", async () => {
+    const root = await makeRoot();
+    const error = `FFmpeg 串連失敗：Error parsing ${'scale="1920:1080",'.repeat(200)} No such filter: 'nosuch'`;
+    await writeLog(root, "run.diagnostics.ndjson", [line("RENDER_RAW_ERROR", { error, stage: "BASE_MASTER" })], 1);
+    const detail = (await readLatestRenderDiagnosticLog(root))!.events[0].detail;
+    expect(detail).toContain("FFmpeg 串連失敗：Error parsing");
+    expect(detail).toContain("No such filter: 'nosuch'");
+    expect(detail).toHaveLength(1_001);
+  });
 });
 
 describe("shortenPaths", () => {
@@ -156,6 +166,9 @@ describe("shortenPaths", () => {
     ["C:\\Users\\someone\\", ""],
     ["subtitles='C\\:/Users/someone/a.ass'", "subtitles='a.ass'"],
     ["\\\\server\\share\\folder\\a.mp4", "a.mp4"],
+    // FFmpeg filter texts write network paths with forward slashes; quoted messages double the backslashes.
+    ["subtitles='//server/share/folder/a.ass'", "subtitles='a.ass'"],
+    ["\\\\\\\\server\\\\share\\\\a.mp4", "a.mp4"],
     ["D:\\a\\x.mp4 -> E:\\b\\y.mp4", "x.mp4 -> y.mp4"],
     // Which drive is full is the point of the message.
     ["發生磁碟：C:\\ / D:\\", "發生磁碟：C:\\ / D:\\"],
