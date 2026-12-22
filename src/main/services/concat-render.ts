@@ -72,6 +72,7 @@ import {
 import type { SubtitleTranslationService } from "./subtitle-translation";
 import { normalizeWatermarkSettings, watermarkAppliesToPurpose, watermarkRenderedText } from "../../shared/watermark";
 import { sanitizeAudioProtectionOptions, sanitizeBgmScopeSelection } from "./user-preferences";
+import { needsPictureRead, pictureReadArguments, soundOnClipTime } from "./source-sound";
 import { AI_VOICE_VERSION, type VoiceSeparation } from "./voice-separation";
 import { ClipSilenceDetector, type SilenceDetector } from "./silence-detection";
 import { usesBlurredCanvas } from "../../shared/output-canvas";
@@ -139,9 +140,6 @@ export interface ConcatInput {
     audioChannels?: number;
     audioChannelLayout?: string;
   };
-  /** v0.79-v0.81 recovery evidence; never used for new v3 identity. */
-  legacyCheckpointKey?: string;
-  sourceStatMatchesManifest?: boolean;
   /** Local filesystem continuity evidence; deliberately excluded from path-independent keys. */
   observedSourceVersion?: FileVersion;
   assetId?: string;
@@ -205,8 +203,6 @@ export interface ConcatFilterBuildOptions {
   timedSfxInputs?: InsertionSfxEvent[];
   /** Build only the picture or only the sound chain; the other output label is "". */
   streams?: "VIDEO" | "AUDIO";
-  /** Anchor the output frame grid at each input's seek point, so a mid-clip seek lands on the same frames. */
-  fpsStartTimeZero?: boolean;
   /** The first input starts this much after its timeline position; transitions move earlier by the same amount. */
   firstInputLagSeconds?: number;
 }
@@ -236,6 +232,8 @@ const SINGLE_PASS_SEGMENT_LEVEL = 100;
 const SINGLE_PASS_PIPELINE_VERSION = 1;
 /** Part of every key of a saved file with ducked sound: raise it when the voice ducking filters change. */
 const VOICE_DUCKING_VERSION = 2;
+/** Part of every key of a saved file with clip sound: raise it when the time of that sound in the clip changes. */
+const SOUND_TIMING_VERSION = 1;
 /** The band that voice ducking may lower, in Hz. The level of anything outside it never changes. */
 const VOICE_BAND_SPLIT_HZ = "180 8000";
 
@@ -285,28 +283,32 @@ export function validateAudioProtectionOptions(raw?: AudioProtectionOptions): Au
   return sanitized;
 }
 
-/** Key fields for saved files that hold ducked sound; empty when the sound does not depend on the ducking filters. */
-function voiceDuckingKey(audioProtection: AudioProtectionOptions): {
+/** Key fields for saved files that hold clip sound; the ducking fields only when the ducking filters are used. */
+function soundKey(audioProtection: AudioProtectionOptions): {
+  soundTimingVersion: number;
   voiceDuckingVersion?: number;
   voiceDucking?: AudioProtectionOptions;
   aiVoiceVersion?: number;
 } {
-  return audioProtection.enabled && audioProtection.autoDuckVoiceAndSuddenSounds
-    ? {
-        voiceDuckingVersion: VOICE_DUCKING_VERSION,
-        voiceDucking: audioProtection,
-        ...(audioProtection.aiVoiceSeparation ? { aiVoiceVersion: AI_VOICE_VERSION } : {}),
-      }
-    : {};
+  return {
+    soundTimingVersion: SOUND_TIMING_VERSION,
+    ...(audioProtection.enabled && audioProtection.autoDuckVoiceAndSuddenSounds
+      ? {
+          voiceDuckingVersion: VOICE_DUCKING_VERSION,
+          voiceDucking: audioProtection,
+          ...(audioProtection.aiVoiceSeparation ? { aiVoiceVersion: AI_VOICE_VERSION } : {}),
+        }
+      : {}),
+  };
 }
 
-/** Staged files hold picture and sound together, so one with sound from other ducking filters has to be made again. */
+/** Staged files hold picture and sound together, so one with older sound has to be made again. */
 function hasOutdatedSound(segment: RenderCheckpointSegment, audioProtection: AudioProtectionOptions): boolean {
-  const { voiceDuckingVersion } = voiceDuckingKey(audioProtection);
+  const { voiceDuckingVersion } = soundKey(audioProtection);
   return (
-    voiceDuckingVersion !== undefined &&
     segment.level !== SINGLE_PASS_SEGMENT_LEVEL &&
-    segment.voiceDuckingVersion !== voiceDuckingVersion
+    (segment.soundTimingVersion !== SOUND_TIMING_VERSION ||
+      (voiceDuckingVersion !== undefined && segment.voiceDuckingVersion !== voiceDuckingVersion))
   );
 }
 
@@ -317,13 +319,11 @@ function reducedVoiceArguments(inputs: ConcatInput[]): string[] {
 
 /**
  * The saved master holds picture and clip sound. `pictureBaseRenderSignature` stays as it is, so a job from an older
- * version keeps its finished picture segments, but a master with sound from older ducking filters is not found.
+ * version keeps its finished picture segments, but a master with sound from an older version is not found.
  */
 export function baseMasterKey(pictureBaseSignature: string, audioProtection: AudioProtectionOptions): string {
-  const ducking = voiceDuckingKey(audioProtection);
-  if (!("voiceDuckingVersion" in ducking)) return pictureBaseSignature;
   return createHash("sha256")
-    .update(canonicalSerialize({ pictureBaseSignature, ...ducking }))
+    .update(canonicalSerialize({ pictureBaseSignature, ...soundKey(audioProtection) }))
     .digest("hex")
     .toUpperCase();
 }
@@ -581,7 +581,8 @@ export function buildConcatFilterGraph(
   const filters: string[] = [];
   const wantVideo = options.streams !== "AUDIO";
   const wantAudio = options.streams !== "VIDEO";
-  const fps = options.fpsStartTimeZero ? "fps=30000/1001:start_time=0" : "fps=30000/1001";
+  // Frames count from the clip's IN point like its sound, also when the picture itself starts later.
+  const fps = "fps=30000/1001:start_time=0";
   inputs.forEach((input, index) => {
     if (wantVideo) {
       const colorChain = !inputsAreNormalized && input.colorFilters?.length ? `,${input.colorFilters.join(",")}` : "";
@@ -716,7 +717,7 @@ export function buildConcatFilterGraph(
       filters.push(
         inputsAreNormalized
           ? `[${index}:a:0]apad,atrim=duration=${ffmpegNumber(input.durationMs / 1000)},asetpts=PTS-STARTPTS[${initialAudioLabel}]`
-          : `[${audioInputIndex}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume='${volumeExpression}':eval=frame,apad,atrim=duration=${ffmpegNumber(input.durationMs / 1000)},asetpts=PTS-STARTPTS[${initialAudioLabel}]`,
+          : `[${audioInputIndex}:a:0]${soundOnClipTime()},aformat=sample_rates=48000:channel_layouts=stereo,volume='${volumeExpression}':eval=frame,apad,atrim=duration=${ffmpegNumber(input.durationMs / 1000)},asetpts=PTS-STARTPTS[${initialAudioLabel}]`,
       );
       if (applyPerInputProtection) {
         let protectedLabel = initialAudioLabel;
@@ -962,7 +963,6 @@ export function buildSegmentFilterGraph(
   const plan = buildConcatFilterGraph(members, transitionSeconds, resolution, [], 100, portrait, undefined, {
     ...(hardwareDecodedInputIndexes?.size ? { hardwareDecodedInputIndexes } : {}),
     streams: "VIDEO",
-    fpsStartTimeZero: true,
     firstInputLagSeconds: segment.firstClipLagSeconds,
   });
   const chain = [
@@ -978,18 +978,20 @@ export function buildSegmentFilterGraph(
   };
 }
 
+const audioPassReadsSource = (input: ConcatInput) => !input.isImage && input.hasAudio && !input.reducedVoicePath;
+
 /** Inputs of the timeline audio pass: video streams are skipped and silent/photo clips open no file. */
 function buildAudioPassInputArguments(inputs: ConcatInput[], photoSoundPath: string | undefined): string[] {
   return [
     ...inputs.flatMap((input) =>
-      input.isImage || !input.hasAudio || input.reducedVoicePath
+      !audioPassReadsSource(input)
         ? ["-f", "lavfi", "-t", "0.1", "-i", "anullsrc=r=48000:cl=stereo"]
         : [
             "-ss",
             ffmpegNumber((input.startMs ?? 0) / 1000),
             "-t",
             ffmpegNumber(Math.min(input.durationMs, input.mainStartCard?.sourceDurationMs ?? input.durationMs) / 1000),
-            "-vn",
+            ...(needsPictureRead(input.sourcePath) ? [] : ["-vn"]),
             "-i",
             input.sourcePath,
           ],
@@ -1426,9 +1428,7 @@ function legacyInputCheckpointKey(input: ConcatInput, index: number): string {
     mainStartCard: card,
     checkpointKey: _newCheckpointKey,
     sourceRenderIdentity: _newSourceIdentity,
-    sourceStatMatchesManifest: _sourceEvidence,
     observedSourceVersion: _sourceVersion,
-    legacyCheckpointKey: _legacyKey,
     ...legacyStableInput
   } = input;
   return checkpointKey({
@@ -1979,7 +1979,7 @@ export class ConcatRenderService {
         ? {
             ...renderDomain("Base audio"),
             status: "CHANGED" as const,
-            reason: "Voice ducking changed; files that hold picture and sound together are rendered again.",
+            reason: "Clip sound changed; files that hold picture and sound together are rendered again.",
           }
         : renderDomain("Base audio"),
       storage: {
@@ -2566,7 +2566,7 @@ export class ConcatRenderService {
         transitionSeconds: job.transitionSeconds,
         sourceAudioVolumePercent: job.sourceAudioVolumePercent,
         audioProtection: job.audioProtection,
-        ...voiceDuckingKey(job.audioProtection),
+        ...soundKey(job.audioProtection),
       });
       const finishedAudio = await reusable(audioId);
       const audio =
@@ -2612,6 +2612,9 @@ export class ConcatRenderService {
             "pipe:1",
             "-nostats",
             audioPartial,
+            ...reduced.inputs.flatMap((input, index) =>
+              audioPassReadsSource(input) ? pictureReadArguments(input.sourcePath, index) : [],
+            ),
           ],
           audioPartial,
           audioPlan.expectedDurationMs,
@@ -2938,10 +2941,9 @@ export class ConcatRenderService {
     onProgress: (progress: ConcatRenderProgress) => void,
   ): Promise<{ inputs: ConcatInput[]; stageCount: number; resumedSegmentCount: number }> {
     await mkdir(checkpoint.workRoot, { recursive: true });
-    // Stage files hold the clip sound too. Legacy (v2) keys never said how it was ducked.
-    const ducking = voiceDuckingKey(audioProtection);
-    const duckingKey = ducking.voiceDuckingVersion === undefined ? {} : { ...ducking, sourceAudioVolumePercent };
-    const legacySoundMatches = !("voiceDuckingVersion" in duckingKey);
+    // Stage files hold the clip sound too. Legacy (v2) keys never said how it was made, so those files are not reused.
+    const sound = soundKey(audioProtection);
+    const stageSoundKey = { ...sound, sourceAudioVolumePercent };
     let current = originalInputs;
     let level = 0;
     let completedJobs = 0;
@@ -2966,18 +2968,13 @@ export class ConcatRenderService {
     );
     const expectedByLevel: number[] = [];
     const expectedIdsByLevel: string[][] = [];
-    const expectedLegacyIdsByLevel: string[][] = [];
     let expectedCount = originalInputs.length;
     let expectedInputKeys: unknown[] = originalInputs.map((input) => input.checkpointKey);
-    let expectedLegacyInputKeys: unknown[] = originalInputs.map((input) => input.legacyCheckpointKey);
     let expectedLevel = 0;
     while (expectedCount > maximumInputs) {
       const groupedKeys: unknown[][] = [];
-      const groupedLegacyKeys: unknown[][] = [];
       for (let index = 0; index < expectedInputKeys.length; index += maximumInputs)
         groupedKeys.push(expectedInputKeys.slice(index, index + maximumInputs));
-      for (let index = 0; index < expectedLegacyInputKeys.length; index += maximumInputs)
-        groupedLegacyKeys.push(expectedLegacyInputKeys.slice(index, index + maximumInputs));
       const expectedIds = groupedKeys.map((inputs) =>
         checkpointKey({
           segmentPipelineVersion: 3,
@@ -2986,25 +2983,13 @@ export class ConcatRenderService {
           transitionSeconds,
           resolution,
           portrait,
-          ...duckingKey,
-        }),
-      );
-      const expectedLegacyIds = groupedLegacyKeys.map((inputs) =>
-        checkpointKey({
-          segmentPipelineVersion: 2,
-          level: expectedLevel,
-          inputs,
-          transitionSeconds,
-          resolution,
-          portrait,
+          ...stageSoundKey,
         }),
       );
       expectedInputKeys = expectedIds;
-      expectedLegacyInputKeys = expectedLegacyIds;
       expectedCount = expectedInputKeys.length;
       expectedByLevel.push(expectedCount);
       expectedIdsByLevel.push(expectedIds);
-      expectedLegacyIdsByLevel.push(expectedLegacyIds);
       expectedLevel += 1;
     }
     for (let candidateLevel = expectedByLevel.length; candidateLevel >= 1; candidateLevel -= 1) {
@@ -3017,20 +3002,7 @@ export class ConcatRenderService {
       // accepting a whole completed level from a legacy checkpoint.
       const expectedIds = expectedIdsByLevel[candidateLevel - 1];
       const v3KeysMatch = sourceContinuity && candidates.every((segment, index) => segment.id === expectedIds[index]);
-      const legacySourceEvidenceValid =
-        legacySoundMatches &&
-        sourceContinuity &&
-        (checkpoint.checkpointProducer !== "v0.82" || Boolean(checkpoint.recoveryMigration)) &&
-        originalInputs.every(
-          (input) =>
-            input.sourceStatMatchesManifest === true &&
-            Boolean(input.sourceRenderIdentity?.modifiedAt) &&
-            Date.parse(input.sourceRenderIdentity!.modifiedAt) <= Date.parse(checkpoint.createdAt),
-        );
-      const legacyIds = expectedLegacyIdsByLevel[candidateLevel - 1];
-      const legacyKeysMatch =
-        legacySourceEvidenceValid && candidates.every((segment, index) => segment.id === legacyIds[index]);
-      if (!v3KeysMatch && !legacyKeysMatch) continue;
+      if (!v3KeysMatch) continue;
       const validity = await Promise.all(candidates.map((segment) => this.checkpoints.validateSegment(segment)));
       if (!validity.every(Boolean)) continue;
       current = candidates.map((segment) => ({
@@ -3091,7 +3063,7 @@ export class ConcatRenderService {
           transitionSeconds,
           resolution,
           portrait,
-          ...duckingKey,
+          ...stageSoundKey,
         });
         let preserveStagePartial = false;
         let segment = checkpoint.segments.find((item) => item.id === segmentId);
@@ -3201,7 +3173,8 @@ export class ConcatRenderService {
             fps: "30000/1001",
             pixelFormat: "yuv420p",
             audioFormat: INTERMEDIATE_AUDIO_FORMAT,
-            ...(ducking.voiceDuckingVersion === undefined ? {} : { voiceDuckingVersion: ducking.voiceDuckingVersion }),
+            soundTimingVersion: sound.soundTimingVersion,
+            ...(sound.voiceDuckingVersion === undefined ? {} : { voiceDuckingVersion: sound.voiceDuckingVersion }),
           };
           checkpoint.segments.push(segment);
         } else {
@@ -3882,7 +3855,6 @@ export class ConcatRenderService {
           audioChannels: asset.mediaInfo?.audioChannels,
           audioChannelLayout: asset.mediaInfo?.audioChannelLayout,
         },
-        sourceStatMatchesManifest: sourceStatMatchesManifest.get(asset.id) === true,
         observedSourceVersion: observedSourceVersions.get(asset.id),
         assetId: asset.id,
         startMs,
@@ -3974,8 +3946,6 @@ export class ConcatRenderService {
         mainStartCard: card,
         sourcePath: _artifactLocation,
         assetId: _pathDerivedAssetId,
-        legacyCheckpointKey: _legacyCheckpointKey,
-        sourceStatMatchesManifest: _sourceStatEvidence,
         observedSourceVersion: _sourceVersion,
         ...stableInput
       } = input;
@@ -3998,7 +3968,6 @@ export class ConcatRenderService {
             }
           : {}),
       });
-      input.legacyCheckpointKey = legacyInputCheckpointKey(input, index);
     });
     for (const [input, readable] of readablePaths) input.sourcePath = readable;
     const requestedBgmScopes = validateBgmScopeSelection(request.bgmScopes);
@@ -4958,6 +4927,7 @@ export class ConcatRenderService {
           "+faststart",
           "-shortest",
           audioPartialPath,
+          ...pictureReadArguments(preserveNativeAsset.sourcePath, 1),
         ];
         await this.ffmpegRunner(
           this.ffmpegExecutable,

@@ -590,6 +590,14 @@ describe("concat preview filter plan", () => {
         reusableSegmentCount: 0,
         baseAudio: { status: "CHANGED" },
       });
+      // Neither is one from before late sound was put at its own time.
+      const mistimed = structuredClone(current);
+      for (const segment of mistimed.segments) delete segment.soundTimingVersion;
+      await midCheckpointStore.save(mistimed);
+      expect(await midService.analyzeResumeCompatibility(midOffer!.checkpointId, registeredLocations)).toMatchObject({
+        reusableSegmentCount: 0,
+        baseAudio: { status: "CHANGED" },
+      });
       await midCheckpointStore.save(current);
       // Opening the report is read-only: it previews the remap but keeps the
       // checkpoint path unchanged until the user actually resumes.
@@ -650,7 +658,7 @@ describe("concat preview filter plan", () => {
     120_000,
   );
 
-  it("reuses a complete external legacy segment level without deriving missing v0.80 paths or encoding it again", async () => {
+  it("renders again instead of reusing legacy segments, whose sound may be early, and keeps their file", async () => {
     const recoveryRoot = path.join(root, "v079-external-segment-recovery");
     const appStore = new ProjectStore(path.join(recoveryRoot, "app-data"));
     await appStore.initialize();
@@ -720,7 +728,7 @@ describe("concat preview filter plan", () => {
       "ffmpeg",
       async () => {
         encodeCalls += 1;
-        throw new Error("legacy level must not be encoded again");
+        throw new Error("encoded again");
       },
       undefined,
       undefined,
@@ -733,11 +741,9 @@ describe("concat preview filter plan", () => {
       durationMs: 1_000,
       hasAudio: true,
       checkpointKey: `source-${index}`,
-      legacyCheckpointKey: `source-${index}`,
-      sourceStatMatchesManifest: true,
       sourceRenderIdentity: { sizeBytes: 1, modifiedAt: "2020-01-01T00:00:00.000Z" },
     }));
-    const result = await (
+    const stages = (
       service as unknown as {
         buildResumableIntermediates: (
           ...args: unknown[]
@@ -750,13 +756,17 @@ describe("concat preview filter plan", () => {
       "H264",
       false,
       100,
-      // Legacy segments never recorded how their sound was ducked, so only a job without ducking may reuse them.
       { ...DEFAULT_AUDIO_PROTECTION_OPTIONS, autoDuckVoiceAndSuddenSounds: false },
       checkpoint,
       10,
       1,
       1,
-      undefined,
+      {
+        assertSafeBoundary: async () => ({}),
+        reserveTempJob: async () => undefined,
+        releaseTempJob: () => undefined,
+        snapshot: async () => ({}),
+      },
       new Set<number>(),
       () => undefined,
       93_000,
@@ -764,10 +774,8 @@ describe("concat preview filter plan", () => {
       () => undefined,
     );
 
-    expect(encodeCalls).toBe(0);
-    expect(result.resumedSegmentCount).toBe(10);
-    expect(result.inputs).toHaveLength(10);
-    expect(result.inputs.every((input) => input.sourcePath === externalSegment)).toBe(true);
+    await expect(stages).rejects.toThrow(/encoded again/);
+    expect(encodeCalls).toBeGreaterThan(0);
     await expect(stat(externalSegment)).resolves.toMatchObject({ size: item.size });
   }, 30_000);
 
