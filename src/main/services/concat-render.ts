@@ -550,6 +550,16 @@ function zoomExpression(
   );
 }
 
+/**
+ * True when a picture-only read would start counting at the first picture instead of the start of the file. Reading a
+ * little sound along prevents that. It is part of the graph, as a second output would stop FFmpeg's progress report.
+ */
+const pictureHidesItsStart = (input: ConcatInput) =>
+  !input.isImage && input.hasAudio && needsPictureRead(input.sourcePath);
+const ONE_SAMPLE_OF_SOUND = "atrim=end_sample=1,anullsink";
+/** Only a clip whose IN point is before its first picture was affected; saved segments with a later IN point stay valid. */
+const LATEST_PICTURE_START_MS = 10_000;
+
 export function buildConcatFilterGraph(
   inputs: ConcatInput[],
   transitionSeconds: TransitionDurationSec,
@@ -686,6 +696,8 @@ export function buildConcatFilterGraph(
         );
       }
     }
+    if (wantVideo && (!wantAudio || input.reducedVoicePath) && pictureHidesItsStart(input))
+      filters.push(`[${index}:a:0]${ONE_SAMPLE_OF_SOUND}`);
     if (!wantAudio) return;
     if (input.isImage && input.photoSoundEnabled && input.photoSoundInputIndex !== undefined) {
       filters.push(
@@ -2639,6 +2651,11 @@ export class ConcatRenderService {
           portrait: job.portrait,
           videoCodec: job.videoCodec,
           overlays: job.overlayKey,
+          ...(segmentRenderInputs(job.inputs, plan, segment).some(
+            (input) => pictureHidesItsStart(input) && (input.startMs ?? 0) < LATEST_PICTURE_START_MS,
+          )
+            ? { pictureTimingVersion: 1 }
+            : {}),
         }),
       );
       const segmentPaths = new Array<string>(segmentCount);

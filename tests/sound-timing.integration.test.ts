@@ -18,6 +18,7 @@ import {
   type RenderClipSelection,
   type SourceAsset,
 } from "../src/shared/domain";
+import { pictureReadArguments, soundOnClipTime } from "../src/main/services/source-sound";
 import { requiresFfmpeg7 } from "./helpers/platform";
 
 const RATE = 48_000;
@@ -53,6 +54,7 @@ const FIXTURES: Record<string, Fixture> = {
   "late-in-before.m2ts": { soundStart: LATE_SECONDS, codecs: TS, cutUntilMs: 1_000 },
   "late.mpg": { soundStart: LATE_SECONDS, codecs: ["-c:v", "mpeg2video", "-c:a", "mp2"] },
   "picture-late.mp4": { pictureStart: 1 },
+  "picture-late.mts": { pictureStart: 1, codecs: TS },
   "paused.mkv": { soundFilter: "aselect='not(between(t,1,2))'" },
 };
 
@@ -159,11 +161,31 @@ function request(clips: RenderClipSelection[]): ConcatRenderRequest {
   };
 }
 
+/** Stands in for the voice model: gives back the clip's own sound, on the clip's time. */
+const separation = {
+  assertReady: async () => undefined,
+  reduce: async (
+    clip: { sourcePath: string; startMs: number; durationMs: number },
+    _reductionDb: number,
+    outputPath: string,
+  ) => {
+    await runProcess("ffmpeg", [
+      ...[...quiet, "-ss", String(clip.startMs / 1000), "-t", String(clip.durationMs / 1000), "-i", clip.sourcePath],
+      ...["-map", "0:a:0", "-af", soundOnClipTime(), "-c:a", "wavpack", outputPath],
+      ...pictureReadArguments(clip.sourcePath),
+    ]);
+  },
+};
+
 async function render(options: ConcatRenderRequest) {
   // The ways of rendering share one saved master, so without this only the first would really render.
   await rm(path.join(store.getRenderStateRoot(), `${store.getProject().id}.video-base-master.json`), { force: true });
   const output = path.join(root, `video-${(fileNumber += 1)}.mp4`);
-  const result = await new ConcatRenderService(store, sources).render(options, output);
+  const none = undefined;
+  const service = new ConcatRenderService(
+    ...[store, sources, none, none, none, none, none, none, none, none, none, separation],
+  );
+  const result = await service.render(options, output);
   expect(result.videoBaseMasterReused).not.toBe(true);
   return { output, result };
 }
@@ -203,7 +225,7 @@ describe.runIf(requiresFfmpeg7)("sound that starts late or pauses", () => {
       expect(result.segmentedRender, name).toBe(name !== "one command");
       await expectInTime(output, clips, name);
     }
-    for (const name of ["late.mp4", "late.mts", "late.mpg", "picture-late.mp4", "paused.mkv"]) {
+    for (const name of ["late.mp4", "late.mts", "late.mpg", "picture-late.mp4", "picture-late.mts", "paused.mkv"]) {
       const clip = clips.filter((item) => item.assetId === asset(name).id);
       const { output } = await render({
         ...request(clip),
@@ -215,6 +237,18 @@ describe.runIf(requiresFfmpeg7)("sound that starts late or pauses", () => {
       await expectInTime(output, clip, `Shorts ${name}`);
     }
   }, 600_000);
+
+  it("stays with its picture when the sound comes from the AI voice files", async () => {
+    const clips = mainRenderSelections(store.getProject());
+    const film = request(clips);
+    const { output, result } = await render({
+      ...film,
+      audioProtection: { ...DEFAULT_AUDIO_PROTECTION_OPTIONS, aiVoiceSeparation: true },
+      runtimePolicy: { ...film.runtimePolicy!, maxVisualInputsPerStage: 12 },
+    });
+    expect(result.aiVoiceApplied).toBe(true);
+    await expectInTime(output, clips, "AI voice files");
+  }, 180_000);
 
   it("stays with its picture when native multichannel sound is copied", async () => {
     const file = await makeSource("surround.mts", {
