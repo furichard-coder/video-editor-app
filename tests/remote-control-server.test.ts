@@ -92,10 +92,10 @@ describe("RemoteControlServer", () => {
       const events = await fetch(new URL("/api/events", auth.origin), { headers, signal: abort.signal });
       expect(events.status).toBe(200);
       await vi.advanceTimersByTimeAsync(45 * 60_000);
-      expect((await fetch(new URL("/api/status", auth.origin), { headers })).status).toBe(200);
+      expect((await fetch(new URL("/api/state", auth.origin), { headers })).status).toBe(200);
       abort.abort();
       await vi.advanceTimersByTimeAsync(8 * 60 * 60_000);
-      expect((await fetch(new URL("/api/status", auth.origin), { headers })).status).toBe(401);
+      expect((await fetch(new URL("/api/state", auth.origin), { headers })).status).toBe(401);
     } finally {
       vi.useRealTimers();
     }

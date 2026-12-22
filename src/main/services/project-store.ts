@@ -965,8 +965,8 @@ export class ProjectStore {
     const now = Date.now();
     const { id } = this.current;
     if (this.lastBackup?.projectId === id && now - this.lastBackup.at < BACKUP_INTERVAL_MS) return;
-    this.lastBackup = { projectId: id, at: now };
-    await this.backupProject(this.current);
+    // An empty project or a failed write leaves no copy, so the next edit tries again.
+    if (await this.backupProject(this.current)) this.lastBackup = { projectId: id, at: now };
   }
 
   /** Project ids come from project files, so only a plain id may become a folder name. */

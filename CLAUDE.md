@@ -16,7 +16,7 @@ SceneryWalker 素材整理（`package.json` name：`scenerywalker-source-organiz
 | `npm run package:win`                | build 後打包 Windows 版（`scripts/package-win.mjs`） |
 | `npm run smoke:packaged`             | 打包版冒煙測試                                       |
 
-CI：`.github/workflows/ci.yml`（job `verify`，矩陣 ffmpeg `8.1.2` 與 `latest`，所以檢查名稱為 `verify (8.1.2)`）。步驟：npm ci、`npm audit --audit-level=high`、format:check、typecheck、`npx vitest run`、build。另有 `release.yml`。
+CI：`.github/workflows/ci.yml`（job `verify`，矩陣 ffmpeg `8.1.2` 與 `latest`，所以檢查名稱為 `verify (8.1.2)`）。步驟：npm ci、`node scripts/audit.mjs`（等同 `npm audit --audit-level=high`，只排除檔內列出的單一公告例外）、format:check、typecheck、`npx vitest run`、build。另有 `release.yml`。
 
 ## 雲端（Linux）容器注意事項（省額度用）
 

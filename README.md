@@ -67,7 +67,7 @@ npm run dev
 | `npm run package:win`    | 建置並打包 Windows 可攜版                  |
 | `npm run smoke:packaged` | 打包版冒煙測試                             |
 
-CI（`.github/workflows/ci.yml`）依序執行 `npm ci`、`npm audit --audit-level=high`、格式檢查、型別檢查、`npx vitest run` 與建置。
+CI（`.github/workflows/ci.yml`）依序執行 `npm ci`、`node scripts/audit.mjs`（高風險套件漏洞稽核）、格式檢查、型別檢查、`npx vitest run` 與建置。
 
 ## 打包 Windows 可攜版
 
