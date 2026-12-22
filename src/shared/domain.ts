@@ -1344,6 +1344,8 @@ export interface ImportResult {
   errors: string[];
   project: ProjectManifest;
   addedAssetIds: string[];
+  /** Every usable picked file in the order it was picked, including files that were already in the project. */
+  selectedAssetIds?: string[];
 }
 
 interface DroppedImportResult {

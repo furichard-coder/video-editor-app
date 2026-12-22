@@ -66,6 +66,7 @@ export function IntroStudio(props: IntroStudioProps) {
     introThumbnails,
     keepWithinSelected,
     loopMode,
+    manualAddResult,
     manualAssetId,
     moreMenuSegmentId,
     moveSuggestion,
@@ -247,6 +248,7 @@ export function IntroStudio(props: IntroStudioProps) {
           )
         }
         asideLabel="片頭預覽與色彩"
+        asideDivider={{ id: "intro", label: "調整片段清單與預覽的寬度" }}
       >
         {analysis?.cloudFallbackReason && (
           <div className="intro-callout is-warning" role="status">
@@ -353,6 +355,7 @@ export function IntroStudio(props: IntroStudioProps) {
                 busy={busy}
                 chooseIntroFiles={chooseIntroFiles}
                 importing={importing}
+                manualAddResult={manualAddResult}
                 manualAssetId={manualAssetId}
                 setManualAssetId={setManualAssetId}
               />

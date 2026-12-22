@@ -755,8 +755,8 @@
 }
 
 /* ==== 06 成品庫 page ==== */
-.outputs-page .ws-page__main--aside {
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 24%, 420px);
+.outputs-page .ws-page__main--split {
+  --aside-width: clamp(320px, 24%, 420px);
 }
 .outputs-page .ws-page__actions {
   flex-wrap: wrap;
