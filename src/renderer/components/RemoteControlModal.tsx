@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RemoteControlStatus } from "../../shared/domain";
 import { formatBytes, formatRenderClock } from "../format";
+import { AgentControlSection } from "./AgentControlSection";
 import { SafeDefaultButton } from "./SafeDefaultButton";
 import { userErrorMessage } from "../user-error";
 
@@ -42,8 +43,8 @@ export function RemoteControlModal({ onClose }: { onClose(): void }) {
       <section className="modal remote-control-modal" role="dialog" aria-modal="true" aria-labelledby="remote-title">
         <header className="modal-header">
           <div>
-            <span className="eyebrow">僅限區域網路</span>
-            <h2 id="remote-title">iPhone 遠端控制</h2>
+            <span className="eyebrow">手機與 AI 代理</span>
+            <h2 id="remote-title">遠端控制</h2>
           </div>
           <SafeDefaultButton type="button" className="icon-button" onClick={onClose} aria-label="關閉遠端控制設定">
             ×
@@ -51,7 +52,7 @@ export function RemoteControlModal({ onClose }: { onClose(): void }) {
         </header>
         <div className="editor-modal-body">
           <div className="remote-security-note">
-            <strong>只開放同一 LAN／Wi-Fi</strong>
+            <strong>手機：只開放同一 LAN／Wi-Fi</strong>
             <p>
               只綁定畫面列出的單一私人 LAN IP，不開放 Internet，也不提供檔案瀏覽。QR Code
               內是十分鐘有效、只能使用一次的配對憑證；手機取得的控制連線也會自動過期。第一次啟動時 Windows
@@ -140,6 +141,7 @@ export function RemoteControlModal({ onClose }: { onClose(): void }) {
             </>
           )}
           {error && <div className="notice error">{error}</div>}
+          <AgentControlSection />
         </div>
       </section>
     </div>

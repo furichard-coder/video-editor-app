@@ -3,6 +3,8 @@ import { dialog, BrowserWindow, app } from "electron";
 import path from "node:path";
 import type {
   AudioTrackGates,
+  ImportProgress,
+  ImportResult,
   InsertionAudioScope,
   InsertionAudioSettings,
   IntroSuggestion,
@@ -11,6 +13,8 @@ import type {
   PlacementRequest,
   PreviewVariant,
   ProjectColorSettings,
+  ProjectFileResult,
+  RelinkResult,
   SortMode,
   SubtitleTimelineScope,
   TransitionDurationSec,
@@ -22,7 +26,7 @@ import type { TypedIpcMain } from "./typed";
 import { sendIpcEvent } from "./typed";
 import type { ProjectAdmission } from "./project-admission";
 import { MediaRelink } from "../services/media-relink";
-import type { ProjectStore } from "../services/project-store";
+import type { ProjectContext, ProjectStore } from "../services/project-store";
 import type { SourceService } from "../services/source-service";
 import { emptyCancelledResult, MEDIA_DIALOG_FILTERS } from "../services/source-service";
 import type { PreviewCache } from "../services/preview-cache";
@@ -48,9 +52,18 @@ export interface ProjectIpcDeps {
   assertNoRunningProjectJobs: () => void;
 }
 
+/** The same project operations the dialogs lead to, for callers that already know the path (the command layer). */
+export interface ProjectFileActions {
+  importMedia: (paths: string[]) => Promise<ImportResult>;
+  openProject: (filePath: string) => Promise<ProjectFileResult>;
+  saveProjectAs: (filePath: string) => Promise<ProjectFileResult>;
+  relinkFolder: (folder: string) => Promise<RelinkResult>;
+}
+
 export interface ProjectIpcStatus {
   hasActiveImport: () => boolean;
   activePreviewCount: () => number;
+  files: ProjectFileActions;
 }
 
 /** Project file lifecycle, media import, timeline/main-clip edits and preview generation. */
@@ -60,6 +73,40 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   const mediaRelink = new MediaRelink(store);
   let importController: AbortController | undefined;
   const previewControllers = new Map<string, AbortController>();
+
+  const importPaths = (
+    paths: string[],
+    context: ProjectContext,
+    report?: (progress: ImportProgress) => void,
+  ): Promise<ImportResult> =>
+    runProjectScopedJob(context, async () => {
+      // Each import owns its controller. Starting a new import replaces (and aborts) the previous owner.
+      importController?.abort();
+      const controller = new AbortController();
+      importController = controller;
+      try {
+        return await sources.importSelected(paths, controller.signal, report, context);
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          return emptyCancelledResult(store.getProject());
+        }
+        throw error;
+      } finally {
+        // Only the owner clears the shared pointer; a newer import's controller must survive this finally.
+        if (importController === controller) importController = undefined;
+      }
+    });
+  const saveProjectTo = (filePath: string): Promise<ProjectFileResult> =>
+    admission.runProjectSwitch(async () => {
+      await userPreferences.rememberDirectory("PROJECT", filePath);
+      const projectName = path.basename(filePath, path.extname(filePath)).trim();
+      return await store.saveProjectAs(filePath, projectName);
+    });
+  const openProjectAt = (filePath: string): Promise<ProjectFileResult> =>
+    admission.runProjectSwitch(async () => {
+      await userPreferences.rememberDirectory("PROJECT", filePath);
+      return await store.openProject(filePath);
+    });
 
   const runImport = async (event: Electron.IpcMainInvokeEvent, mode: "FILES" | "FOLDER" | "INTRO_FILES") => {
     const context = store.getProjectContext(); // Before the dialog: the dialog may stay open across a project switch.
@@ -78,29 +125,8 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
     }
     await userPreferences.rememberDirectory(preferenceKey, result.filePaths[0], isFolder);
 
-    return runProjectScopedJob(context, async () => {
-      // Each import owns its controller. Starting a new import replaces (and aborts) the previous owner.
-      importController?.abort();
-      const controller = new AbortController();
-      importController = controller;
-      try {
-        return await sources.importSelected(
-          result.filePaths,
-          controller.signal,
-          (progress) => {
-            if (!event.sender.isDestroyed()) sendIpcEvent(event.sender, "import:progress", { ...progress, ...context });
-          },
-          context,
-        );
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") {
-          return emptyCancelledResult(store.getProject());
-        }
-        throw error;
-      } finally {
-        // Only the owner clears the shared pointer; a newer import's controller must survive this finally.
-        if (importController === controller) importController = undefined;
-      }
+    return importPaths(result.filePaths, context, (progress) => {
+      if (!event.sender.isDestroyed()) sendIpcEvent(event.sender, "import:progress", { ...progress, ...context });
     });
   };
 
@@ -134,11 +160,7 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
       path.extname(result.filePath).toLowerCase() === ".swproj" ? result.filePath : `${result.filePath}.swproj`;
     assertNoRunningProjectJobs();
     if (!store.isCurrentProjectContext(context)) throw new Error("專案已切換，請重新選擇另存位置。");
-    return admission.runProjectSwitch(async () => {
-      await userPreferences.rememberDirectory("PROJECT", filePath);
-      const projectName = path.basename(filePath, path.extname(filePath)).trim();
-      return await store.saveProjectAs(filePath, projectName);
-    });
+    return saveProjectTo(filePath);
   });
   ipcMain.handle("project:new", async () => {
     assertNoRunningProjectJobs();
@@ -163,10 +185,7 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
     if (result.canceled || !result.filePaths[0]) return null;
     assertNoRunningProjectJobs(); // Dialogs may remain open while new work starts.
     if (!store.isCurrentProjectContext(context)) throw new Error("專案已切換，請重新選擇開啟的專案。");
-    return admission.runProjectSwitch(async () => {
-      await userPreferences.rememberDirectory("PROJECT", result.filePaths[0]);
-      return await store.openProject(result.filePaths[0]);
-    });
+    return openProjectAt(result.filePaths[0]);
   });
   ipcMain.handle("project:open-backup", async (event) => {
     assertNoRunningProjectJobs();
@@ -348,5 +367,24 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
     },
   );
 
-  return { hasActiveImport: () => Boolean(importController), activePreviewCount: () => previewControllers.size };
+  return {
+    hasActiveImport: () => Boolean(importController),
+    activePreviewCount: () => previewControllers.size,
+    files: {
+      importMedia: (paths) => importPaths(paths, store.getProjectContext()),
+      openProject: async (filePath) => {
+        assertNoRunningProjectJobs();
+        return openProjectAt(filePath);
+      },
+      saveProjectAs: async (filePath) => {
+        assertNoRunningProjectJobs();
+        return saveProjectTo(filePath);
+      },
+      relinkFolder: async (folder) => {
+        assertNoRunningProjectJobs();
+        const context = store.getProjectContext();
+        return runProjectScopedJob(context, () => mediaRelink.relinkFolder(folder, context));
+      },
+    },
+  };
 }

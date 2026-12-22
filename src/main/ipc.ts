@@ -42,6 +42,8 @@ import { registerAiIpc } from "./ipc/ai";
 import { registerBgmIpc } from "./ipc/bgm";
 import { SubtitleState } from "./ipc/subtitle-state";
 import { registerSubtitleIpc } from "./ipc/subtitle";
+import { createAppCommands, type AppCommandDeps } from "./commands/app-commands";
+import { CommandRegistry } from "./commands/command-registry";
 
 export function registerIpc(
   store: ProjectStore,
@@ -74,22 +76,25 @@ export function registerIpc(
 ): {
   sealForUpdate: () => () => void;
   blockingWorkReason: (options?: { ignoreRenderAdmission?: boolean }) => string | undefined;
+  commands: CommandRegistry;
 } {
   const activity = new IpcActivityGate();
+  // The window reaches a handler through Electron IPC (sender checked by ipcTrust); the command layer reaches the same
+  // handler through this map after its own checks. Both pass the activity gate and project admission.
+  const handlers = new Map<string, (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>();
+  const register: Parameters<typeof createTypedIpcMain>[0]["handle"] = (channel, listener) => {
+    const handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) =>
+      activity.run(() => listener(event, ...args));
+    handlers.set(channel, handler);
+    electronIpcMain.handle(channel, ipcTrust.guardHandle(handler));
+  };
   const ipcMain = createTypedIpcMain({
-    handle: (channel, listener) =>
-      electronIpcMain.handle(
-        channel,
-        ipcTrust.guardHandle((event, ...args) => activity.run(() => listener(event, ...args))),
-      ),
+    handle: register,
     // Direct project edits must claim the same admission as longer-running import jobs:
     // a queued mutation during new/open might otherwise be applied to the replacement project.
     handleProject: (channel, listener) =>
-      electronIpcMain.handle(
-        channel,
-        ipcTrust.guardHandle((event, ...args) =>
-          activity.run(() => runProjectScopedJob(store.getProjectContext(), async () => listener(event, ...args))),
-        ),
+      register(channel, (event, ...args) =>
+        runProjectScopedJob(store.getProjectContext(), async () => listener(event, ...args)),
       ),
   });
   const aiModels = new AiModelCatalogService(app.getPath("userData"));
@@ -254,5 +259,27 @@ export function registerIpc(
     if (blockingWorkReason()) throw new Error("目前還有匯入、預覽、AI 或上傳工作，請完成後再切換版本。");
     return activity.seal();
   };
-  return { sealForUpdate, blockingWorkReason };
+  const { importMedia, openProject, saveProjectAs, relinkFolder } = projectIpc.files;
+  const gated =
+    <A, R>(operation: (argument: A) => Promise<R>) =>
+    (argument: A): Promise<R> =>
+      activity.run(() => operation(argument));
+  const commands = new CommandRegistry(
+    createAppCommands({
+      store,
+      preferences: () => userPreferences.snapshot(),
+      renderCommands,
+      // Commands only use handlers that never touch the calling window (no dialogs, no progress events).
+      invoke: ((channel: string, ...args: unknown[]) =>
+        handlers.get(channel)!(undefined as never, ...args)) as AppCommandDeps["invoke"],
+      files: {
+        importMedia: gated(importMedia),
+        openProject: gated(openProject),
+        saveProjectAs: gated(saveProjectAs),
+        relinkFolder: gated(relinkFolder),
+        importMusic: gated(bgmIpc.importFiles),
+      },
+    }),
+  );
+  return { sealForUpdate, blockingWorkReason, commands };
 }

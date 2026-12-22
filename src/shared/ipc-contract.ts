@@ -11,6 +11,7 @@
  * Types only describe the shapes; argument shapes are checked at runtime in `src/main/ipc/arg-guards.ts`.
  */
 import type {
+  AgentControlStatus,
   AiAccountSaveInput,
   AiAnalysisProgress,
   AiPublishAssets,
@@ -84,6 +85,8 @@ export interface IpcInvokeContract {
   "app:get-info": { args: []; result: Api<"getAppInfo"> };
   "power-action:get-status": { args: []; result: Api<"getPostSuccessPowerStatus"> };
   "power-action:cancel": { args: []; result: Api<"cancelPostSuccessPower"> };
+  "agent-control:get-status": { args: []; result: Api<"getAgentControlStatus"> };
+  "agent-control:set-enabled": { args: [enabled: boolean]; result: Api<"setAgentControlEnabled"> };
   "remote-control:get-status": { args: []; result: Api<"getRemoteControlStatus"> };
   "remote-control:enable": { args: []; result: Api<"enableRemoteControl"> };
   "remote-control:disable": { args: []; result: Api<"disableRemoteControl"> };
@@ -351,6 +354,8 @@ export const IPC_CHANNELS = {
   "app:get-info": "handle",
   "power-action:get-status": "handle",
   "power-action:cancel": "handle",
+  "agent-control:get-status": "handle",
+  "agent-control:set-enabled": "handle",
   "remote-control:get-status": "handle",
   "remote-control:enable": "handle",
   "remote-control:disable": "handle",
@@ -548,6 +553,7 @@ export type IpcPlainChannel = Exclude<IpcChannel, IpcProjectChannel>;
 /** Main -> renderer events. Each entry is the argument tuple passed to `webContents.send`. */
 export interface IpcEventContract {
   "project:changed": [event: ProjectChangedEvent];
+  "agent-control:status": [status: AgentControlStatus];
   "remote-control:status": [status: RemoteControlStatus];
   "background:jobs": [jobs: BackgroundJobSnapshot[]];
   "import:progress": [progress: ImportProgress];
@@ -566,6 +572,7 @@ export type IpcEventChannel = keyof IpcEventContract;
 
 export const IPC_EVENT_CHANNELS = {
   "project:changed": true,
+  "agent-control:status": true,
   "remote-control:status": true,
   "background:jobs": true,
   "import:progress": true,

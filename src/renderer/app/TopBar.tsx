@@ -208,7 +208,7 @@ export function TopBar({
     { id: "ai", label: "AI 帳號與故事", icon: <Sparkles {...ICON} />, onSelect: onOpenAiSettings },
     { id: "player", label: "播放設定", icon: <Play {...ICON} />, onSelect: onOpenPlayerSettings },
     { id: "platform", label: "平台上傳設定", icon: <Upload {...ICON} />, onSelect: onOpenYoutubeSettings },
-    { id: "remote", label: "iPhone 遠端", icon: <Smartphone {...ICON} />, onSelect: onOpenRemoteControl },
+    { id: "remote", label: "遠端控制", icon: <Smartphone {...ICON} />, onSelect: onOpenRemoteControl },
     { id: "sep-library", kind: "separator" },
     { id: "library", label: "預覽檔案庫", icon: <Library {...ICON} />, onSelect: onOpenOutputHistory },
     {

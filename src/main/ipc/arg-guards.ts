@@ -31,6 +31,7 @@ const platform = oneOf("BILIBILI", "TIKTOK");
 /** Argument guards by position. A channel missing from this table has no boundary check beyond its handler. */
 export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = {
   "preferences:update": [record],
+  "agent-control:set-enabled": [flag],
   "render-temp:validate": [text],
   "render-temp:set-locations": [list],
   "render-temp:reveal-registered": [text],

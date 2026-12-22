@@ -393,3 +393,42 @@
     margin-left: 0;
   }
 }
+
+.agent-control {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.agent-control h3 {
+  margin: 0;
+}
+
+.agent-control-switch {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.agent-control-switch span,
+.agent-control-setup {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.agent-control-setup code {
+  overflow-wrap: anywhere;
+}
+
+.agent-control-recent {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-control-failed {
+  color: var(--danger-text);
+}

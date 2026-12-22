@@ -51,6 +51,7 @@ import { RenderBenchmarkService } from "./services/render-benchmark";
 import { AudioPreviewService } from "./services/audio-preview";
 import { moveWindowsCursor, safeActionCenter } from "./services/safe-cursor";
 import { RenderCommandState } from "./services/render-command-state";
+import { AgentControl } from "./services/agent-control";
 import { RemoteControlServer } from "./services/remote-control-server";
 import { PostSuccessPowerScheduler } from "./services/post-success-power";
 import { acquireSingleInstanceLock, UPDATE_HANDOFF_ARG } from "./services/single-instance";
@@ -124,6 +125,7 @@ app.on("second-instance", () => {
 let mainWindow: BrowserWindow | undefined;
 let applicationQuitting = false;
 let remoteControlServer: RemoteControlServer | undefined;
+let agentControl: AgentControl | undefined;
 const renderPowerGuard = new RenderPowerGuard(powerSaveBlocker);
 // Assigned once registerIpc wires the shared activity gate; until then the app counts as busy.
 let blockingWork: (options?: { ignoreRenderAdmission?: boolean }) => string | undefined = () =>
@@ -162,6 +164,7 @@ app.on("before-quit", (event) => {
   }
   applicationQuitting = true;
   void remoteControlServer?.stop();
+  void agentControl?.stop();
   postSuccessPower.stop();
 });
 
@@ -611,7 +614,7 @@ async function startApplication(): Promise<void> {
       ? path.join(process.resourcesPath, "assets", "benchmark-render-modes.ps1")
       : path.join(app.getAppPath(), "scripts", "benchmark-render-modes.ps1"),
   );
-  const { sealForUpdate, blockingWorkReason } = registerIpc(
+  const { sealForUpdate, blockingWorkReason, commands } = registerIpc(
     store,
     sources,
     previews,
@@ -641,6 +644,28 @@ async function startApplication(): Promise<void> {
     postSuccessPower,
   );
   new MetadataIngest(store, sources).start();
+  const agents = new AgentControl(commands, {
+    userDataPath: app.getPath("userData"),
+    appVersion: app.getVersion(),
+    execPath: process.execPath,
+    cliPath: path.join(app.getAppPath(), "dist-electron", "main", "agent", "cli.js"),
+  });
+  agentControl = agents;
+  commands.setRecordListener(() => {
+    for (const window of BrowserWindow.getAllWindows())
+      if (!window.isDestroyed()) sendIpcEvent(window.webContents, "agent-control:status", agents.status());
+  });
+  ipcMain.handle("agent-control:get-status", () => agents.status());
+  ipcMain.handle("agent-control:set-enabled", async (_event, enabled: boolean) => {
+    assertNotClosing();
+    // Turning it off must work even when the setting cannot be saved.
+    if (enabled === true) await agents.start();
+    else await agents.stop();
+    await userPreferences.update({ agentControlEnabled: enabled === true });
+    return agents.status();
+  });
+  if (userPreferences.snapshot().agentControlEnabled)
+    await agents.start().catch((error: unknown) => console.error("[agent-control]", error));
   // Update handlers are registered separately from registerIpc's activity
   // gate; include their real busy state in close, OS shutdown and power checks.
   blockingWork = (options) =>
@@ -681,7 +706,7 @@ async function startApplication(): Promise<void> {
       // new renderer/remote jobs must not race an in-flight shutdown.
       release = sealForUpdate();
       const executable = switchingVersion ? await updates.verifiedLaunch() : undefined;
-      await remoteControl.stop();
+      await Promise.all([remoteControl.stop(), agents.stop()]);
       if (target.isDestroyed() || (switchingVersion && !updates.isArmed)) throw new Error("已取消安全關閉或版本切換。");
       if (executable) app.relaunch({ execPath: executable, args: [UPDATE_HANDOFF_ARG] });
       if (postSuccessPower.isScheduled) postSuccessPower.cancel("使用者確認關閉 App；已明確取消尚未執行的電源動作。");

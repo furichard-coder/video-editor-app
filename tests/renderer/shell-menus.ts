@@ -17,7 +17,7 @@ async function openMenu(trigger: string): Promise<HTMLElement> {
 export const chooseMoreItem = (item: string | RegExp) => chooseMenuItem("更多", item);
 export const openMoreMenu = () => openMenu("更多");
 
-/** 頂欄的 ⚙ 設定選單（顯示／AI 帳號與故事／播放設定／平台上傳設定／iPhone 遠端／預覽檔案庫／版本與更新）。 */
+/** 頂欄的 ⚙ 設定選單（顯示／AI 帳號與故事／播放設定／平台上傳設定／遠端控制／預覽檔案庫／版本與更新）。 */
 export const chooseSettingsItem = (item: string | RegExp) => chooseMenuItem("設定", item);
 export const openSettingsMenu = () => openMenu("設定");
 

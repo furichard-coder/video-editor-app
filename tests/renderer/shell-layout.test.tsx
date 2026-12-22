@@ -188,14 +188,14 @@ describe("TopBar", () => {
       "AI 帳號與故事",
       "播放設定",
       "平台上傳設定",
-      "iPhone 遠端",
+      "遠端控制",
       "預覽檔案庫",
       "版本與更新v0.88.0",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "AI 帳號與故事" }));
     expect(p.onOpenAiSettings).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "iPhone 遠端" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "遠端控制" }));
     expect(p.onOpenRemoteControl).toHaveBeenCalledTimes(1);
   });
 
