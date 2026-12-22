@@ -211,6 +211,7 @@ export const COMMANDS = {
     title: "設定片段音量",
     description: "設定這個片段所有的音量區段（來源影片時間，毫秒）。會取代原本的設定；傳空陣列就是恢復 100%。",
     effect: "EDIT",
+    phone: true,
     params: {
       clipId,
       segments: {
@@ -252,6 +253,7 @@ export const COMMANDS = {
     title: "調整一首配樂",
     description: "只改有傳的欄位。",
     effect: "EDIT",
+    phone: true,
     params: {
       trackId: { type: "string", description: "配樂 id，取自 project_get。" },
       volumePercent: { type: "number", minimum: 0, optional: true },
@@ -268,6 +270,7 @@ export const COMMANDS = {
     title: "移除一首配樂",
     description: "只從專案移除，不刪除檔案。",
     effect: "EDIT",
+    phone: true,
     params: { trackId: { type: "string", description: "配樂 id" }, expectedVersion },
   },
   subtitles_propose: {

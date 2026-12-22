@@ -58,7 +58,7 @@ export function RenderFooterActions({
             }
             onClick={() => void prepareRemoteRender()}
           >
-            {remotePreparedAt ? "已準備 iPhone 啟動" : "準備 iPhone 遠端啟動"}
+            {remotePreparedAt ? "已準備手機啟動" : "準備手機遠端啟動"}
           </button>
           <button
             className={`btn btn--md ${resumeOffer ? "btn--secondary" : "btn--primary"}`}

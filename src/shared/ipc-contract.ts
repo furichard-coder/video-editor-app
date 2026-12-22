@@ -91,6 +91,7 @@ export interface IpcInvokeContract {
   "remote-control:enable": { args: []; result: Api<"enableRemoteControl"> };
   "remote-control:disable": { args: []; result: Api<"disableRemoteControl"> };
   "remote-control:rotate-pairing": { args: []; result: Api<"rotateRemotePairing"> };
+  "remote-control:set-remember": { args: [remember: boolean]; result: Api<"setRemoteControlRemember"> };
   "preferences:get": { args: []; result: Api<"getUserPreferences"> };
   "background:get-jobs": { args: []; result: Api<"getBackgroundJobs"> };
   "preferences:update": { args: [update: UserPreferencesUpdate]; result: Api<"updateUserPreferences"> };
@@ -362,6 +363,7 @@ export const IPC_CHANNELS = {
   "remote-control:enable": "handle",
   "remote-control:disable": "handle",
   "remote-control:rotate-pairing": "handle",
+  "remote-control:set-remember": "handle",
   "preferences:get": "handle",
   "background:get-jobs": "handle",
   "preferences:update": "handle",

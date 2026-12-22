@@ -51,7 +51,7 @@ export function useRemoteRenderPreparation({
       return;
     }
     if (isMain && prependIntro && !mainStartCardConfirmed) {
-      setError("請先確認正片開始提示頁，再開放 iPhone 遠端啟動。");
+      setError("請先確認正片開始提示頁，再開放手機啟動。");
       setShowMainStartCard(true);
       return;
     }
@@ -59,7 +59,7 @@ export function useRemoteRenderPreparation({
     if (
       warnings?.length &&
       !(await confirm({
-        title: "準備 iPhone 遠端啟動",
+        title: "準備手機遠端啟動",
         message: remoteWarningPrompt(warnings),
         confirmLabel: "準備遠端啟動",
         cancelLabel: "先返回",

@@ -120,6 +120,8 @@ export interface RemoteControlStatus {
   enabled: boolean;
   port?: number;
   addresses: string[];
+  /** Paired phones stay signed in, and remote control starts together with the app. */
+  remember: boolean;
   pairingUrl?: string;
   qrDataUrl?: string;
   /** Same one-time pairing through the Tailscale address, for a phone that is away from the home network. */
@@ -432,6 +434,8 @@ export interface UserPreferences {
   };
   /** Lets programs on this computer drive the app; off unless the user turned it on. */
   agentControlEnabled?: boolean;
+  /** Keeps paired phones signed in and starts remote control with the app; off unless the user turned it on. */
+  remoteControlRemember?: boolean;
   lastDirectories: Partial<Record<PreferenceDirectoryKey, string>>;
   updatedAt: string;
 }
@@ -439,6 +443,7 @@ export interface UserPreferences {
 export interface UserPreferencesUpdate {
   viewMode?: ViewMode;
   agentControlEnabled?: boolean;
+  remoteControlRemember?: boolean;
   renderDefaults?: Partial<UserPreferences["renderDefaults"]>;
   youtubeUploadDefaults?: Partial<UserPreferences["youtubeUploadDefaults"]>;
   voiceInputLanguage?: VoiceInputLanguage;
@@ -2563,6 +2568,7 @@ export interface AppApi {
   enableRemoteControl?(): Promise<RemoteControlStatus>;
   disableRemoteControl?(): Promise<RemoteControlStatus>;
   rotateRemotePairing?(): Promise<RemoteControlStatus>;
+  setRemoteControlRemember?(remember: boolean): Promise<RemoteControlStatus>;
   getPostSuccessPowerStatus?(): Promise<PostSuccessPowerStatus>;
   cancelPostSuccessPower?(): Promise<PostSuccessPowerStatus>;
   onPostSuccessPowerStatus?(callback: (status: PostSuccessPowerStatus) => void): () => void;

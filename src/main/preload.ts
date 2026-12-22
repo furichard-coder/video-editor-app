@@ -121,6 +121,7 @@ const api: AppApi & {
   enableRemoteControl: () => invoke("remote-control:enable"),
   disableRemoteControl: () => invoke("remote-control:disable"),
   rotateRemotePairing: () => invoke("remote-control:rotate-pairing"),
+  setRemoteControlRemember: (remember: boolean) => invoke("remote-control:set-remember", remember),
   getPostSuccessPowerStatus: () => invoke("power-action:get-status"),
   cancelPostSuccessPower: () => invoke("power-action:cancel"),
   onPostSuccessPowerStatus: (callback: (status: PostSuccessPowerStatus) => void) =>

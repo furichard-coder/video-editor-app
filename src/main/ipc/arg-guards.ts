@@ -32,6 +32,7 @@ const platform = oneOf("BILIBILI", "TIKTOK");
 export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = {
   "preferences:update": [record],
   "agent-control:set-enabled": [flag],
+  "remote-control:set-remember": [flag],
   "render-temp:validate": [text],
   "render-temp:set-locations": [list],
   "render-temp:reveal-registered": [text],

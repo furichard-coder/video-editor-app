@@ -29,6 +29,7 @@ import { RenderBenchmarkService } from "./services/render-benchmark";
 import { AudioPreviewService } from "./services/audio-preview";
 import { RenderCommandState } from "./services/render-command-state";
 import { RemoteControlServer } from "./services/remote-control-server";
+import { createPhoneBackend } from "./services/remote-phone";
 import { PostSuccessPowerScheduler } from "./services/post-success-power";
 import { activityBlockReason } from "./services/activity-gate";
 import { createTypedIpcMain, sendIpcEvent } from "./ipc/typed";
@@ -122,6 +123,7 @@ export function registerIpc(
       subtitleState.resetForProjectChange();
     }
     renderCommands.setProjectName(change.project.name);
+    remoteControl.projectChanged(change.project.updatedAt);
     for (const window of BrowserWindow.getAllWindows())
       if (!window.isDestroyed()) sendIpcEvent(window.webContents, "project:changed", change);
   });
@@ -301,6 +303,13 @@ export function registerIpc(
         relinkFolder: gated(relinkFolder),
         importMusic: gated(bgmIpc.importFiles),
       },
+    }),
+  );
+  remoteControl.setPhoneBackend(
+    createPhoneBackend({
+      run: (name, args) => commands.run("PHONE", name, args),
+      find: (clipId, variant) => previews.resolveExisting(clipId, variant),
+      make: (clipId, variant) => handlers.get("preview:ensure")!(undefined as never, clipId, variant),
     }),
   );
   return { sealForUpdate, blockingWorkReason, commands };

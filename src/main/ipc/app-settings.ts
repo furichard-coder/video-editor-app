@@ -48,7 +48,18 @@ export function registerAppSettingsIpc(deps: AppSettingsIpcDeps): void {
   ipcMain.handle("power-action:cancel", () => postSuccessPower.cancel());
   ipcMain.handle("remote-control:get-status", () => remoteControl.status());
   ipcMain.handle("remote-control:enable", () => remoteControl.start());
-  ipcMain.handle("remote-control:disable", () => remoteControl.stop());
+  ipcMain.handle("remote-control:set-remember", async (_event, remember) => {
+    const status = await remoteControl.setRemember(remember);
+    await userPreferences.update({ remoteControlRemember: remember });
+    return status;
+  });
+  ipcMain.handle("remote-control:disable", async () => {
+    // Stopping by hand also forgets the phones; it must work even when the setting cannot be saved.
+    await remoteControl.stop();
+    const status = await remoteControl.setRemember(false);
+    await userPreferences.update({ remoteControlRemember: false });
+    return status;
+  });
   ipcMain.handle("remote-control:rotate-pairing", () => remoteControl.rotatePairing());
   ipcMain.handle("preferences:get", () => userPreferences.snapshot());
   ipcMain.handle("background:get-jobs", () => backgroundJobs.snapshot());

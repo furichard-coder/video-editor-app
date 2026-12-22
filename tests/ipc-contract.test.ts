@@ -155,7 +155,7 @@ async function setup() {
     update: vi.fn(async () => ({})),
   };
   args[24] = { setHandlers: () => {}, resetProject: () => {}, setProjectName: () => {} };
-  args[25] = { setStatusListener: () => {} };
+  args[25] = { setStatusListener: () => {}, setPhoneBackend: () => {}, projectChanged: () => {} };
   registerIpc(...(args as Parameters<typeof registerIpc>));
   const invoke = (name: string, ...a: unknown[]) =>
     mock.handlers.get(name)!({ sender: { once: () => {}, removeListener: () => {}, isDestroyed: () => false } }, ...a);

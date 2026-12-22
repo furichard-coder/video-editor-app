@@ -517,6 +517,7 @@ function sanitize(value: unknown): UserPreferences {
       royaltyFreeOnly: candidate.musicSuggestionDefaults?.royaltyFreeOnly === true,
     },
     agentControlEnabled: candidate.agentControlEnabled === true,
+    remoteControlRemember: candidate.remoteControlRemember === true,
     lastDirectories: directories,
     updatedAt: typeof candidate.updatedAt === "string" ? candidate.updatedAt : fallback.updatedAt,
   };
@@ -689,6 +690,8 @@ export class UserPreferencesStore {
         next.youtubeUploadDefaults.privacyStatus = update.youtubeUploadDefaults.privacyStatus;
       }
       if (update.agentControlEnabled !== undefined) next.agentControlEnabled = update.agentControlEnabled === true;
+      if (update.remoteControlRemember !== undefined)
+        next.remoteControlRemember = update.remoteControlRemember === true;
       if (update.voiceInputLanguage !== undefined) {
         if (!VOICE_LANGUAGES.has(update.voiceInputLanguage)) throw new Error("語音輸入語言無效。");
         next.voiceInputLanguage = update.voiceInputLanguage;

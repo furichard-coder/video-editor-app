@@ -53,6 +53,11 @@ export function describeProject(project: ProjectManifest) {
             inMs: asset.previewRange?.inMs ?? 0,
             outMs: asset.previewRange?.outMs ?? asset.mediaInfo?.durationMs,
             cutRanges: (asset.mainExclusionRanges ?? []).map(({ startMs, endMs }) => ({ startMs, endMs })),
+            volumeSegments: (asset.volumeSegments ?? []).map(({ startMs, endMs, volumePercent }) => ({
+              startMs,
+              endMs,
+              volumePercent,
+            })),
           }),
       ...(startOf.has(id) ? { outputStartMs: startOf.get(id) } : {}),
       ...(asset.metadataError ? { problem: asset.metadataError } : {}),
@@ -96,7 +101,7 @@ export function createAppCommands(deps: AppCommandDeps): CommandHandlers {
   /** Runs one edit and answers with the project as it is now, so the caller never has to guess the result. */
   const edit = async (args: { expectedVersion?: string }, run: () => Promise<unknown>) => {
     if (args.expectedVersion !== undefined && args.expectedVersion !== store.getProject().updatedAt)
-      throw new Error("專案在你讀取之後已經改過，請重新 project_get 再決定。");
+      throw new Error("專案剛才在別處已經改過，這次沒有執行。請先看最新的內容（project_get）再決定。");
     await run();
     return overview();
   };

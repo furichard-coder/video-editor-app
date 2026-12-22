@@ -102,6 +102,14 @@
 - 字幕 Preview 與最終 ASS 燒錄共用同一個 normalized position resolver；1080P／1440P、16:9／9:16 都只將相同百分比換算到對應畫布像素。
 - SRT 標準不保存畫面位置；SRT 匯出的文字、換行與時間維持標準格式，X／Y metadata 只保存在 SceneryWalker 專案及燒錄流程。
 
+## 手機遠端剪輯（取代 v0.70.0 的「不得任意 command」與「只限已準備的工作」）
+
+- 手機頁有「剪輯」和「輸出」兩頁。剪輯只能執行 `command-catalog.ts` 標記 `phone: true` 的指令，不能指定檔案路徑，回應不含這台電腦的路徑。
+- 手機可以選畫質、看過檢查結果與提醒並確認後開始輸出；暫停、繼續、取消維持原本的兩段確認路徑。
+- 每次修改都帶手機畫面上的專案版本；電腦或代理先改過時拒絕並顯示最新內容。專案有變動時以 SSE 立即通知手機。
+- 「記住手機，開啟 App 時自動啟動」預設關閉。打開後配對保存 30 天（磁碟只存雜湊）、固定使用 47830 埠；停止遠端控制或關閉此選項會忘記所有手機。
+- 監聽區域網路位址，另有 Tailscale 時一起監聽；網路改變時約 30 秒內改到新位址。決策見 ADR 0074。
+
 ## v0.70.0 LAN Remote Control／即時音效預覽
 
 - Remote Control 默认关闭，只绑定一个私人 LAN IPv4。Windows 显示 IP、port、一次性 QR；iPhone Safari 使用 responsive portrait UI。

@@ -53,6 +53,7 @@ import { moveWindowsCursor, safeActionCenter } from "./services/safe-cursor";
 import { RenderCommandState } from "./services/render-command-state";
 import { AgentControl } from "./services/agent-control";
 import { RemoteControlServer } from "./services/remote-control-server";
+import { RememberedPhonesFile } from "./services/remote-sessions";
 import { PostSuccessPowerScheduler } from "./services/post-success-power";
 import { acquireSingleInstanceLock, UPDATE_HANDOFF_ARG } from "./services/single-instance";
 import { RenderCachePlacement } from "./services/render-cache-placement";
@@ -505,7 +506,11 @@ async function startApplication(): Promise<void> {
   await subtitleTranslation.initialize();
   const renderHardware = new RenderHardwareService(app.getPath("userData"));
   const renderCommands = new RenderCommandState(store.getProject().name);
-  const remoteControl = new RemoteControlServer(renderCommands);
+  const remoteControl = new RemoteControlServer(
+    renderCommands,
+    undefined,
+    new RememberedPhonesFile(path.join(app.getPath("userData"), "remote-phones.json")),
+  );
   remoteControlServer = remoteControl;
   const concatRenderer = new ConcatRenderService(
     store,
@@ -666,6 +671,11 @@ async function startApplication(): Promise<void> {
   });
   if (userPreferences.snapshot().agentControlEnabled)
     await agents.start().catch((error: unknown) => console.error("[agent-control]", error));
+  if (userPreferences.snapshot().remoteControlRemember)
+    await remoteControl
+      .setRemember(true)
+      .then(() => remoteControl.start())
+      .catch((error: unknown) => console.error("[remote-control]", error));
   // Update handlers are registered separately from registerIpc's activity
   // gate; include their real busy state in close, OS shutdown and power checks.
   blockingWork = (options) =>

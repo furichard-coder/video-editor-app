@@ -18,7 +18,7 @@ export function remoteWarningPrompt(warnings: readonly string[]): string {
     "遠端開始仍會執行最新系統預檢。當前有以下提醒：",
     ...warnings.map((item) => `• ${item}`),
     "",
-    "仍要準備給 iPhone 啟動嗎？",
+    "仍要準備給手機啟動嗎？",
   ].join("\n");
 }
 

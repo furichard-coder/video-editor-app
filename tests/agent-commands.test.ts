@@ -53,7 +53,7 @@ async function setup() {
   args[1] = sources;
   args[16] = preferences;
   args[24] = new RenderCommandState(store.getProject().name);
-  args[25] = { setStatusListener: () => {} };
+  args[25] = { setStatusListener: () => {}, setPhoneBackend: () => {}, projectChanged: () => {} };
   const { commands } = registerIpc(...(args as Parameters<typeof registerIpc>));
   const control = new AgentControl(commands, {
     userDataPath: root,

@@ -67,18 +67,18 @@ export function AgentControlSection() {
             <small>貼到代理程式的 MCP 設定檔。用命令列的話，執行檔在：</small>
             <code>{status.launcherPath}</code>
           </div>
-          {status.recent.length > 0 && (
-            <ul className="agent-control-recent" aria-label="最近的外部操作">
-              {status.recent.slice(0, 5).map((item, index) => (
-                <li key={`${item.at}:${index}`}>
-                  <time dateTime={item.at}>{new Date(item.at).toLocaleTimeString("zh-TW")}</time>{" "}
-                  {item.caller === "PHONE" ? "手機" : "代理"}：{item.title}
-                  {item.error && <span className="agent-control-failed">（沒有完成：{item.error}）</span>}
-                </li>
-              ))}
-            </ul>
-          )}
         </>
+      )}
+      {status.recent.length > 0 && (
+        <ul className="agent-control-recent" aria-label="最近的外部操作">
+          {status.recent.slice(0, 5).map((item, index) => (
+            <li key={`${item.at}:${index}`}>
+              <time dateTime={item.at}>{new Date(item.at).toLocaleTimeString("zh-TW")}</time>{" "}
+              {item.caller === "PHONE" ? "手機" : "代理"}：{item.title}
+              {item.error && <span className="agent-control-failed">（沒有完成：{item.error}）</span>}
+            </li>
+          ))}
+        </ul>
       )}
       {error && <div className="notice error">{error}</div>}
     </section>

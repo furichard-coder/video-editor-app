@@ -406,6 +406,9 @@
   margin: 0;
 }
 
+.remote-pairing-grid + .agent-control-switch {
+  margin-block: 16px;
+}
 .agent-control-switch {
   display: flex;
   gap: 12px;
