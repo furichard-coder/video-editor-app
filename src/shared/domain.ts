@@ -2451,6 +2451,8 @@ export interface AppUpdateStatus {
   currentVersion: string;
   latestVersion?: string;
   message: string;
+  /** PREPARED only: the new page can be opened without restarting. */
+  withoutRestart?: boolean;
 }
 
 export interface AppApi {
@@ -2461,6 +2463,8 @@ export interface AppApi {
   prepareAppUpdate?(): Promise<AppUpdateStatus>;
   armAppUpdate?(): Promise<AppUpdateStatus>;
   disarmAppUpdate?(): Promise<AppUpdateStatus>;
+  /** Opens the new page in the running program; this page goes away. */
+  applyAppUpdatePage?(): Promise<void>;
   openAppUpdateRelease?(): Promise<void>;
   showAppUpdateArchive?(): Promise<void>;
   confirmAppClose(): void;

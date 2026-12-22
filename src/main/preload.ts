@@ -112,6 +112,7 @@ const api: AppApi & {
   prepareAppUpdate: () => invoke("app:update-prepare"),
   armAppUpdate: () => invoke("app:update-arm"),
   disarmAppUpdate: () => invoke("app:update-disarm"),
+  applyAppUpdatePage: () => invoke("app:update-apply-page"),
   openAppUpdateRelease: () => invoke("app:update-open-release"),
   showAppUpdateArchive: () => invoke("app:update-show-archive"),
   getAgentControlStatus: () => invoke("agent-control:get-status"),

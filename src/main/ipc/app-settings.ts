@@ -1,3 +1,4 @@
+import { getPageVersion } from "../services/installed-version";
 import { app, BrowserWindow, dialog } from "electron";
 import type {
   ExternalMediaTarget,
@@ -43,7 +44,7 @@ export function registerAppSettingsIpc(deps: AppSettingsIpcDeps): void {
   } = deps;
   const { runProjectScopedJob } = admission;
 
-  ipcMain.handle("app:get-info", () => ({ version: app.getVersion(), productName: app.getName() }));
+  ipcMain.handle("app:get-info", () => ({ version: getPageVersion(app.getVersion()), productName: app.getName() }));
   ipcMain.handle("power-action:get-status", () => postSuccessPower.status());
   ipcMain.handle("power-action:cancel", () => postSuccessPower.cancel());
   ipcMain.handle("remote-control:get-status", () => remoteControl.status());

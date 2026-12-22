@@ -343,6 +343,7 @@ export interface IpcInvokeContract {
   "app:update-prepare": { args: []; result: Api<"prepareAppUpdate"> };
   "app:update-arm": { args: []; result: Api<"armAppUpdate"> };
   "app:update-disarm": { args: []; result: Api<"disarmAppUpdate"> };
+  "app:update-apply-page": { args: []; result: Api<"applyAppUpdatePage"> };
   "app:update-open-release": { args: []; result: Api<"openAppUpdateRelease"> };
   "app:update-show-archive": { args: []; result: Api<"showAppUpdateArchive"> };
 }
@@ -547,6 +548,7 @@ export const IPC_CHANNELS = {
   "app:update-prepare": "handle",
   "app:update-arm": "handle",
   "app:update-disarm": "handle",
+  "app:update-apply-page": "handle",
   "app:update-open-release": "handle",
   "app:update-show-archive": "handle",
 } as const satisfies Record<IpcChannel, "handle" | "project">;

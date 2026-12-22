@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import {
@@ -52,6 +53,13 @@ import { AudioPreviewService } from "./services/audio-preview";
 import { moveWindowsCursor, safeActionCenter } from "./services/safe-cursor";
 import { RenderCommandState } from "./services/render-command-state";
 import { AgentControl } from "./services/agent-control";
+import {
+  getPageVersion,
+  rememberInstalledVersion,
+  removeOldVersions,
+  setPageVersion,
+  takeNewerVersion,
+} from "./services/installed-version";
 import { RemoteControlServer } from "./services/remote-control-server";
 import { RememberedPhonesFile } from "./services/remote-sessions";
 import { PostSuccessPowerScheduler } from "./services/post-success-power";
@@ -103,6 +111,9 @@ if (runtimeEnv.testUserDataPath) {
   app.setPath("userData", path.resolve(runtimeEnv.testUserDataPath));
 }
 
+const updatesSupported = app.isPackaged && process.platform === "win32" && !runtimeEnv.testUserDataPath;
+const updatesRoot = () => path.join(app.getPath("userData"), "updates");
+
 // Two instances on one App Data folder overwrite each other's project and settings files (R1-15).
 // Electron scopes this lock to the userData path, so it must be requested after the override above:
 // isolated smoke and QA profiles then never contend with a real running instance.
@@ -112,8 +123,20 @@ const singleInstanceLock = acquireSingleInstanceLock({
   requestLock: () => app.requestSingleInstanceLock(),
   isUpdateHandoff: process.argv.includes(UPDATE_HANDOFF_ARG),
 }).then((acquired) => {
-  if (!acquired) app.exit(0);
-  return acquired;
+  if (!acquired) {
+    app.exit(0);
+    return false;
+  }
+  // The shortcut still opens the original folder after an update: hand over to the version installed since.
+  const newer =
+    updatesSupported && !process.argv.includes("--this-version")
+      ? takeNewerVersion(updatesRoot(), app.getVersion())
+      : undefined;
+  if (!newer) return true;
+  app.releaseSingleInstanceLock();
+  spawn(newer, [UPDATE_HANDOFF_ARG], { detached: true, stdio: "ignore", cwd: path.dirname(newer) }).unref();
+  app.exit(0);
+  return false;
 });
 app.on("second-instance", () => {
   const existing = BrowserWindow.getAllWindows().find((window) => !window.isDestroyed());
@@ -169,6 +192,26 @@ app.on("before-quit", (event) => {
   postSuccessPower.stop();
 });
 
+/** The page of the running version, or of a newer one with the same program code. */
+let entryFilePath = path.join(__dirname, "../../dist/index.html");
+
+/** Shows the page of an update in the running program; goes back to the current page when it does not load. */
+async function openPage(window: BrowserWindow, page: string, version: string): Promise<void> {
+  const previous = { page: entryFilePath, version: getPageVersion(app.getVersion()) };
+  const show = async (next: string, nextVersion: string) => {
+    entryFilePath = next;
+    setPageVersion(nextVersion);
+    ipcTrust.configure(pathToFileURL(next).href, false);
+    await window.loadFile(next);
+  };
+  try {
+    await show(page, version);
+  } catch (error) {
+    await show(previous.page, previous.version);
+    throw error;
+  }
+}
+
 function createWindow(): BrowserWindow {
   const smoke = runtimeEnv.smoke;
   const subtitleUiQa = runtimeEnv.subtitleUiQa;
@@ -211,20 +254,26 @@ function createWindow(): BrowserWindow {
 
   // Only an unpackaged build may load a dev server, and only a loopback http origin with an explicit port.
   const devServer = runtimeEnv.devServerUrl;
-  const entryFilePath = path.join(__dirname, "../../dist/index.html");
-  const trustedEntryUrl = devServer ?? pathToFileURL(entryFilePath).href;
+  const trustedEntryUrl = () => devServer ?? pathToFileURL(entryFilePath).href;
   // A navigation to an untrusted page must never inherit the app's IPC preload bridge.
   window.webContents.on("will-navigate", (event, targetUrl) => {
-    if (!isTrustedAppNavigation(targetUrl, trustedEntryUrl, Boolean(devServer))) event.preventDefault();
+    if (!isTrustedAppNavigation(targetUrl, trustedEntryUrl(), Boolean(devServer))) event.preventDefault();
   });
   window.webContents.on("will-redirect", (event, targetUrl) => {
-    if (!isTrustedAppNavigation(targetUrl, trustedEntryUrl, Boolean(devServer))) event.preventDefault();
+    if (!isTrustedAppNavigation(targetUrl, trustedEntryUrl(), Boolean(devServer))) event.preventDefault();
   });
   // External links are opened only through explicit, validated main-process actions.
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  ipcTrust.configure(trustedEntryUrl, Boolean(devServer));
+  ipcTrust.configure(trustedEntryUrl(), Boolean(devServer));
   ipcTrust.registerWebContents(window.webContents);
   const loading = devServer ? window.loadURL(devServer) : window.loadFile(entryFilePath);
+  if (updatesSupported && !automated)
+    void loading
+      .then(async () => {
+        rememberInstalledVersion(updatesRoot(), app.getVersion(), process.execPath);
+        await removeOldVersions(updatesRoot(), [process.execPath]);
+      })
+      .catch((error: unknown) => console.error("[update]", error));
   loading.catch((error: unknown) => {
     // did-fail-load already reports automated runs; interactive users get an explicit error instead of a blank window.
     if (automated) return;
@@ -428,9 +477,11 @@ async function startApplication(): Promise<void> {
   nativeTheme.themeSource = "dark";
   const updates = new PortableUpdateService(
     app.getVersion(),
-    app.isPackaged && process.platform === "win32" && !runtimeEnv.testUserDataPath,
-    path.join(app.getPath("userData"), "updates"),
+    updatesSupported,
+    updatesRoot(),
     path.join(process.resourcesPath, "assets", "update-public-key.pem"),
+    undefined,
+    path.dirname(process.execPath),
   );
   let closePreparationInProgress = false;
   const assertNotClosing = () => {
@@ -455,6 +506,15 @@ async function startApplication(): Promise<void> {
     return updates.arm();
   });
   ipcMain.handle("app:update-disarm", () => updates.disarm());
+  ipcMain.handle("app:update-apply-page", async () => {
+    assertNotClosing();
+    const reason = blockingWork();
+    if (reason) throw new Error(`${reason}。請先完成作業，再套用新版。`);
+    const window = mainWindow;
+    if (!window || window.isDestroyed()) throw new Error("找不到視窗。");
+    const { version, executable } = await updates.applyPage((page, next) => openPage(window, page, next));
+    rememberInstalledVersion(updatesRoot(), version, executable);
+  });
   ipcMain.handle("app:update-open-release", () => shell.openExternal(officialReleasesUrl));
   ipcMain.handle("app:update-show-archive", async () => {
     if (renderPowerGuard.isActive) throw new Error("轉檔尚未完成，請稍後切換新版。");
