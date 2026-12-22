@@ -49,6 +49,7 @@ import {
   type RemovedIntroSegment,
   type ClipCopyResult,
   type RemovedMainAsset,
+  type ShortsFraming,
   type SortMode,
   type SourceAsset,
   type SubtitleCue,
@@ -83,6 +84,7 @@ import { syncSubtitlesToTimeline, type MovedSource } from "../../shared/subtitle
 import { projectSubtitleSnapshotToken } from "../../shared/subtitle-snapshot-token";
 export { projectSubtitleSnapshotToken } from "../../shared/subtitle-snapshot-token";
 import { isValidYoutubeChapterSet, youtubeTextLength } from "../../shared/publish-rules";
+import { normalizeShortsFraming } from "../../shared/shorts-framing";
 import { DEFAULT_WATERMARK_SETTINGS, normalizeWatermarkSettings } from "../../shared/watermark";
 import { finalizePartialOutput } from "./atomic-output";
 import { isFileVersion, sameFileContent, sameFileVersion } from "./file-version";
@@ -593,6 +595,7 @@ function migrateProject(raw: Record<string, unknown>): ProjectManifest {
     introSegmentMaxDurationMs,
     colorSettings: normalizeProjectColorSettings(raw.colorSettings),
     watermarkSettings: normalizeWatermarkSettings(raw.watermarkSettings),
+    shortsFraming: raw.shortsFraming === undefined ? undefined : normalizeShortsFraming(raw.shortsFraming),
     introExcludedSegmentIds,
     recentIntroRemovals,
     placementDecisions: Array.isArray(raw.placementDecisions)
@@ -1552,6 +1555,12 @@ export class ProjectStore {
   async setWatermarkSettings(settings: WatermarkSettings): Promise<ProjectManifest> {
     return this.mutate((project) => {
       project.watermarkSettings = normalizeWatermarkSettings(settings);
+    });
+  }
+
+  async setShortsFraming(framing: ShortsFraming): Promise<ProjectManifest> {
+    return this.mutate((project) => {
+      project.shortsFraming = normalizeShortsFraming(framing);
     });
   }
 
@@ -2534,7 +2543,7 @@ export class ProjectStore {
         ["subtitleCues", "subtitleTimelineRevision", "mainSubtitleReviewRevision", "introSubtitleReviewRevision"],
       ],
       ["AI_CONTEXT", ["aiStoryContext", "introAnalysisResult", "aiPublishAssets"]],
-      ["SETTINGS", ["colorSettings", "watermarkSettings", "audioMixPolicy", "mainStartCue"]],
+      ["SETTINGS", ["colorSettings", "watermarkSettings", "shortsFraming", "audioMixPolicy", "mainStartCue"]],
       ["OUTPUTS", []],
     ];
     const sections =
