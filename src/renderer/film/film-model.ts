@@ -24,6 +24,8 @@ export interface FilmClip extends OverviewBlock {
   sourceId: string;
   sourceInMs: number;
   mediaInsertionId?: string;
+  /** The intro clip or insertion whose own music and sound settings apply. */
+  audioInstanceId?: string;
   /** Generated page with these lines instead of footage. */
   textLines?: string[];
 }
@@ -88,6 +90,7 @@ export function buildTimelineOverview(
       sourceId: clip.assetId,
       sourceInMs: clip.inMs,
       mediaInsertionId: clip.mediaInsertionId,
+      audioInstanceId: clip.segmentId ?? clip.mediaInsertionId,
     };
   };
   const blocks = plan.clips.map((clip, i) => [clip.scope, clipBlock(clip, i)] as const);

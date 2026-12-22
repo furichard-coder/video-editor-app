@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  PHOTO_SOUND_PREVIEW_URL,
   type InsertionAudioPlanItem,
   type MediaInsertion,
   type PreviewRange,
@@ -14,6 +13,7 @@ import { MinuteSecondFields } from "./MinuteSecondFields";
 import { ClipRangeControl } from "./ClipRangeControl";
 import { InsertionAudioControls } from "./InsertionAudioControls";
 import { userErrorMessage } from "../user-error";
+import { useSoundUrls } from "../film/sound-urls";
 
 interface Props {
   project: ProjectManifest;
@@ -42,6 +42,7 @@ function InsertionMediaPreview({
   project?: ProjectManifest;
   audioItem?: InsertionAudioPlanItem;
 }) {
+  const sounds = useSoundUrls();
   const [url, setUrl] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -93,11 +94,11 @@ function InsertionMediaPreview({
     );
   const players = (
     <>
-      {audioItem?.sfxEnabled && <audio ref={sfxRef} src={PHOTO_SOUND_PREVIEW_URL} preload="auto" />}
+      {audioItem?.sfxEnabled && <audio ref={sfxRef} src={sounds.photo} preload="auto" />}
       {bgmTrack && audioItem?.bgmEnabled && (
         <audio
           ref={bgmRef}
-          src={`preview-media://bgm/${encodeURIComponent(bgmTrack.id)}`}
+          src={sounds.bgm(bgmTrack.id)}
           preload="auto"
           onTimeUpdate={(event) => {
             if (event.currentTarget.currentTime >= bgmTrack.sourceOutMs / 1000 - 0.03)

@@ -69,7 +69,7 @@ function audioMimeType(filePath: string): string {
 export function registerPreviewProtocol(
   cache: PreviewCache,
   store: ProjectStore,
-  photoSoundPath?: string,
+  photoSound?: { path?: string },
   subtitlePreviews?: SubtitlePreviewService,
   outputHistory?: OutputHistoryStore,
   audioPreviews?: AudioPreviewService,
@@ -174,6 +174,7 @@ export function registerPreviewProtocol(
           },
         });
       }
+      const photoSoundPath = photoSound?.path;
       if (url.hostname === "asset" && url.pathname === "/dunes-shutter.mp3" && photoSoundPath) {
         const fileStat = await stat(photoSoundPath);
         const range = parseHttpByteRange(request.headers.get("range"), fileStat.size);

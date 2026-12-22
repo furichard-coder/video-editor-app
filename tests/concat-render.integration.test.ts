@@ -1716,7 +1716,9 @@ describe("concat preview integration", () => {
       });
       const before = await Promise.all([sha256(firstPath), sha256(photoPath)]);
       const imageOutput = path.join(root, "photo-duration-preview.mp4");
-      const result = await new ConcatRenderService(imageStore, imageSources, undefined, undefined, shutterPath).render(
+      const result = await new ConcatRenderService(imageStore, imageSources, undefined, undefined, {
+        path: shutterPath,
+      }).render(
         {
           outputToken: "photo",
           orderedAssetIds: clipSelections.map((clip) => clip.assetId),
@@ -1798,13 +1800,9 @@ describe("concat preview integration", () => {
       ]);
       const before = await Promise.all([sha256(anchorPath), sha256(photoPath)]);
       const output = path.join(root, "photo-inside-video.mp4");
-      const result = await new ConcatRenderService(
-        insertionStore,
-        insertionSources,
-        undefined,
-        undefined,
-        shutterPath,
-      ).render(
+      const result = await new ConcatRenderService(insertionStore, insertionSources, undefined, undefined, {
+        path: shutterPath,
+      }).render(
         {
           outputToken: "inside",
           orderedAssetIds: clips.map((clip) => clip.assetId),
@@ -1836,13 +1834,9 @@ describe("concat preview integration", () => {
         else if (videoCodecIndex >= 0) videoEncodeInvocations += 1;
         return runFfmpegWithProgress(...parameters);
       };
-      const second = await new ConcatRenderService(
-        insertionStore,
-        insertionSources,
-        "ffmpeg",
-        countedRunner,
-        shutterPath,
-      ).render(
+      const second = await new ConcatRenderService(insertionStore, insertionSources, "ffmpeg", countedRunner, {
+        path: shutterPath,
+      }).render(
         {
           outputToken: "inside-audio-only",
           orderedAssetIds: clips.map((clip) => clip.assetId),

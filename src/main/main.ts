@@ -32,7 +32,7 @@ import { SourceService } from "./services/source-service";
 import { ExternalPlayerService } from "./services/external-player";
 import { PlayerSettingsStore } from "./services/player-settings";
 import { BgmService } from "./services/bgm-service";
-import { resolveDunesShutterSoundPath } from "./services/photo-sound";
+import { PhotoSound } from "./services/photo-sound";
 import { AiSettingsStore } from "./services/ai-settings";
 import { configureAiModelCatalogRoot } from "./services/ai-model-catalog";
 import { AiStoryAnalysisService } from "./services/ai-story-analysis";
@@ -548,7 +548,12 @@ async function startApplication(): Promise<void> {
     },
   );
   await previews.initialize();
-  const photoSoundPath = await resolveDunesShutterSoundPath(process.resourcesPath);
+  // Development has no packaged resources; there the file may be in the repository's own assets folder.
+  const photoSound = new PhotoSound(
+    [path.join(process.resourcesPath, "assets"), path.join(app.getAppPath(), "assets")],
+    path.join(app.getPath("userData"), "assets"),
+  );
+  await photoSound.find();
   const credentialProtector: CredentialProtector = {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
     protect: (value) => safeStorage.encryptString(value).toString("base64"),
@@ -577,7 +582,7 @@ async function startApplication(): Promise<void> {
     sources,
     undefined,
     undefined,
-    photoSoundPath,
+    photoSound,
     subtitleTranslation,
     path.join(app.getPath("userData"), "cache", "subtitle-burnin"),
     undefined,
@@ -607,7 +612,7 @@ async function startApplication(): Promise<void> {
     },
   );
   await audioPreviews.initialize();
-  registerPreviewProtocol(previews, store, photoSoundPath, subtitlePreviews, outputHistory, audioPreviews);
+  registerPreviewProtocol(previews, store, photoSound, subtitlePreviews, outputHistory, audioPreviews);
   const youtubeBrowsers = new WindowsYoutubeBrowserLauncher((url) => shell.openExternal(url));
   const youtubeSettings = new YoutubeSettingsStore(
     app.getPath("userData"),
@@ -707,6 +712,7 @@ async function startApplication(): Promise<void> {
     renderCommands,
     remoteControl,
     postSuccessPower,
+    photoSound,
   );
   new MetadataIngest(store, sources).start();
   const agents = new AgentControl(commands, {

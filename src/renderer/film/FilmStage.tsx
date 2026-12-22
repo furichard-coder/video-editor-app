@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  PHOTO_SOUND_PREVIEW_URL,
   type BgmTrack,
   type InsertionAudioPlanItem,
   type ProjectManifest,
@@ -16,6 +15,8 @@ import { useFilm, type FilmClock, type FilmPeek } from "./film-clock";
 import { clipIndexAt, type FilmClip, type OverviewBlock, type TimelineOverviewModel } from "./film-model";
 import { FrameAt } from "./FrameAt";
 import { useProxyUrl, useThumbnailUrl } from "./media-urls";
+import { playMainStartCue } from "./start-cue";
+import { useSoundUrls } from "./sound-urls";
 
 const clampVolume = (percent: number) => Math.max(0, Math.min(1, percent / 100));
 /** Media elements report time in coarse steps; only a clear difference is worth a seek. */
@@ -140,8 +141,8 @@ function Caption({ film, cues, clock }: { film: TimelineOverviewModel; cues: Sub
 }
 
 /** Loudness of the clip's own sound at a moment of its source. */
-function originalVolume(layer: Layer, sourceMs: number, sourcePercent: number, insertion?: InsertionAudioPlanItem) {
-  const gates = insertion ? insertion.gates : layer.asset?.mainAudioGates;
+function originalVolume(layer: Layer, sourceMs: number, sourcePercent: number, own?: InsertionAudioPlanItem) {
+  const gates = own ? own.gates : layer.asset?.mainAudioGates;
   if (gates?.original === false) return 0;
   const segment = layer.asset?.volumeSegments?.find((item) => sourceMs >= item.startMs && sourceMs < item.endMs);
   return clampVolume(((segment?.volumePercent ?? 100) * sourcePercent) / 100);
@@ -166,11 +167,13 @@ export interface FilmStageProps {
  * loudness are only applied by the real output.
  */
 export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
+  const sounds = useSoundUrls();
   const assets = useMemo(() => new Map(project.sources.map((asset) => [asset.id, asset] as const)), [project.sources]);
-  const insertions = useMemo(
+  // Intro clips and insertions carry their own music, photo sound and switches.
+  const ownAudio = useMemo(
     () =>
       new Map(
-        buildInsertionAudioPlan(project, { purpose: "CONCAT", prependIntro: false }).items.map((item) => [
+        buildInsertionAudioPlan(project, { purpose: "CONCAT", prependIntro: true }).items.map((item) => [
           item.instanceId,
           item,
         ]),
@@ -197,11 +200,11 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
     if (!mounted.some((layer) => layer.clip.key === key)) layers.current.delete(key);
 
   const music = useRef(new Map<string, HTMLAudioElement>());
-  const insertionMusic = useRef<HTMLAudioElement>(null);
+  const ownMusic = useRef<HTMLAudioElement>(null);
   const photoSound = useRef<HTMLAudioElement>(null);
-  const activeInsertion = clips[index]?.mediaInsertionId ? insertions.get(clips[index].mediaInsertionId!) : undefined;
-  const insertionTrack = activeInsertion?.bgmEnabled
-    ? project.bgmTracks.find((track) => track.id === activeInsertion.bgmTrackId)
+  const activeAudio = clips[index]?.audioInstanceId ? ownAudio.get(clips[index].audioInstanceId!) : undefined;
+  const ownTrack = activeAudio?.bgmEnabled
+    ? project.bgmTracks.find((track) => track.id === activeAudio.bgmTrackId)
     : undefined;
 
   /** Puts every element where the film is; returns the film time the leading picture is really at. */
@@ -242,8 +245,8 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
         if (timeMs < clip.startMs) place(video, clip.sourceInMs / 1000, PAUSED_DRIFT_S);
         continue;
       }
-      const insertion = clip.mediaInsertionId ? insertions.get(clip.mediaInsertionId) : undefined;
-      const volume = originalVolume(layer, sourceMs, project.sourceAudioVolumePercent ?? 100, insertion);
+      const own = clip.audioInstanceId ? ownAudio.get(clip.audioInstanceId) : undefined;
+      const volume = originalVolume(layer, sourceMs, project.sourceAudioVolumePercent ?? 100, own);
       video.volume = volume * (leading ? fade : 1 - fade);
       if (!leading && running && !video.paused) continue;
       if (!running) {
@@ -270,7 +273,7 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
     }
 
     const audible = running && !waiting;
-    const allowMusic = assets.get(active.sourceId)?.mainAudioGates?.bgm !== false || active.mediaInsertionId;
+    const allowMusic = assets.get(active.sourceId)?.mainAudioGates?.bgm !== false || active.audioInstanceId;
     for (const block of film.bgm) {
       const player = music.current.get(block.key);
       const track = project.bgmTracks.find((item) => item.id === block.key);
@@ -283,11 +286,11 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
       place(player, (track.sourceInMs + timeMs - block.startMs) / 1000, PLAYING_DRIFT_S);
       start(player);
     }
-    if (insertionMusic.current && insertionTrack) {
-      const from = activeInsertion?.bgmSourcePositionMs ?? insertionTrack.sourceInMs;
-      place(insertionMusic.current, (from + timeMs - active.startMs) / 1000, PLAYING_DRIFT_S);
-      if (audible) start(insertionMusic.current);
-      else insertionMusic.current.pause();
+    if (ownMusic.current && ownTrack) {
+      const from = activeAudio?.bgmSourcePositionMs ?? ownTrack.sourceInMs;
+      place(ownMusic.current, (from + timeMs - active.startMs) / 1000, PLAYING_DRIFT_S);
+      if (audible) start(ownMusic.current);
+      else ownMusic.current.pause();
     }
     return waiting ? timeMs : next;
   };
@@ -329,27 +332,25 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
   const photoSoundKey = (() => {
     const clip = clips[index];
     if (!playing || !clip || assets.get(clip.sourceId)?.kind !== "IMAGE") return undefined;
-    const enabled = activeInsertion
-      ? activeInsertion.sfxEnabled
-      : assets.get(clip.sourceId)?.photoSoundEnabled !== false;
+    const enabled = activeAudio ? activeAudio.sfxEnabled : assets.get(clip.sourceId)?.photoSoundEnabled !== false;
     return enabled ? clip.key : undefined;
   })();
   useEffect(() => {
     const player = photoSound.current;
     if (!player || !photoSoundKey) return;
-    const settings = project.mediaInsertions.find((item) => item.id === activeInsertion?.instanceId)?.insertionAudio;
-    player.volume = clampVolume(settings?.sfxVolumePercent ?? 70);
+    player.volume = clampVolume(activeAudio?.sfxVolumePercent ?? 70);
     player.currentTime = 0;
     start(player);
   }, [photoSoundKey]);
 
+  const startCue = Boolean(playing && clips[index]?.textLines && project.mainStartCue.enabled);
   useEffect(() => {
-    if (insertionMusic.current)
-      insertionMusic.current.volume = clampVolume(
-        project.mediaInsertions.find((item) => item.id === activeInsertion?.instanceId)?.insertionAudio
-          ?.bgmVolumePercent ?? 28,
-      );
-  }, [activeInsertion?.instanceId, insertionTrack?.id]);
+    if (startCue) playMainStartCue(project.mainStartCue.durationMs);
+  }, [startCue]);
+
+  useEffect(() => {
+    if (ownMusic.current) ownMusic.current.volume = clampVolume(activeAudio?.bgmVolumePercent ?? 28);
+  }, [activeAudio?.instanceId, activeAudio?.bgmVolumePercent, ownTrack?.id]);
 
   const current = clips[index];
   const error = !peek && current ? errors[current.key] : undefined;
@@ -379,19 +380,12 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
             if (element) music.current.set(block.key, element);
             else music.current.delete(block.key);
           }}
-          src={`preview-media://bgm/${encodeURIComponent(block.key)}`}
+          src={sounds.bgm(block.key)}
           preload="metadata"
         />
       ))}
-      <audio ref={photoSound} src={PHOTO_SOUND_PREVIEW_URL} preload="auto" />
-      {insertionTrack && (
-        <audio
-          key={activeInsertion!.instanceId}
-          ref={insertionMusic}
-          src={`preview-media://bgm/${encodeURIComponent(insertionTrack.id)}`}
-          preload="auto"
-        />
-      )}
+      <audio ref={photoSound} src={sounds.photo} preload="auto" />
+      {ownTrack && <audio key={activeAudio!.instanceId} ref={ownMusic} src={sounds.bgm(ownTrack.id)} preload="auto" />}
     </div>
   );
 }

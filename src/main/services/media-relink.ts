@@ -1,9 +1,12 @@
-import { opendir, realpath, stat } from "node:fs/promises";
+import { opendir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { MissingMedia, RelinkResult } from "../../shared/domain";
+import { buildInsertionAudioPlan } from "../../shared/insertion-audio-plan";
 import { isLocalAbsolutePath } from "../../shared/local-path";
 import { fileVersion } from "./file-version";
 import { normalizedPathIdentity, previewCacheKey } from "./identity";
+import { localRealpath } from "./local-realpath";
+import { PHOTO_SOUND_FILE_NAME, type PhotoSound } from "./photo-sound";
 import type { MediaLink, ProjectContext, ProjectStore } from "./project-store";
 import { kindForPath } from "./source-service";
 
@@ -11,12 +14,15 @@ import { kindForPath } from "./source-service";
 const MODIFIED_TOLERANCE_MS = 2_000;
 const FOLDER_SEARCH_LIMIT_MS = 60_000;
 
+const PHOTO_SOUND_ID = "photo-sound";
+
 interface ReferencedMedia extends MissingMedia {
+  type: "SOURCE" | "BGM";
   sizeBytes: number;
   modifiedMs?: number;
 }
 
-/** Everything the project reads from disk. Music references without a local file yet are not "missing". */
+/** Everything the project reads from disk. YouTube references without a local file yet are not "missing". */
 function referencedMedia(store: ProjectStore): ReferencedMedia[] {
   const project = store.getProject();
   return [
@@ -29,12 +35,12 @@ function referencedMedia(store: ProjectStore): ReferencedMedia[] {
       modifiedMs: Date.parse(asset.fileModifiedAt),
     })),
     ...project.bgmTracks
-      .filter((track) => track.sourcePath)
+      .filter((track) => track.sourcePath || track.sourceKind !== "YOUTUBE_REFERENCE")
       .map((track) => ({
         id: track.id,
         type: "BGM" as const,
         fileName: track.fileName,
-        filePath: track.sourcePath,
+        filePath: track.sourcePath || track.blockedSourcePath || "",
         sizeBytes: track.sizeBytes,
       })),
   ];
@@ -69,6 +75,7 @@ export class MediaRelink {
   constructor(
     private readonly store: ProjectStore,
     private readonly searchLimitMs = FOLDER_SEARCH_LIMIT_MS,
+    private readonly photoSound?: PhotoSound,
   ) {}
 
   async missing(): Promise<MissingMedia[]> {
@@ -79,7 +86,29 @@ export class MediaRelink {
         !item.filePath ||
         lost.findIndex((other) => other.type === item.type && other.filePath === item.filePath) === index,
     );
-    return once.map(({ id, type, fileName, filePath }) => ({ id, type, fileName, filePath }));
+    return [
+      ...once.map(({ id, type, fileName, filePath }) => ({ id, type, fileName, filePath })),
+      ...((await this.photoSoundMissing())
+        ? [{ id: PHOTO_SOUND_ID, type: "SFX" as const, fileName: PHOTO_SOUND_FILE_NAME, filePath: "" }]
+        : []),
+    ];
+  }
+
+  /** Only matters while a photo in the film uses the sound; the output stops without it. */
+  private async photoSoundMissing(): Promise<boolean> {
+    if (!this.photoSound || (await this.photoSound.find())) return false;
+    return buildInsertionAudioPlan(this.store.getProject(), { purpose: "CONCAT", prependIntro: true }).sfxEvents.some(
+      (event) => event.source === "PACKAGED_SHUTTER",
+    );
+  }
+
+  /** Id of a lost song that this file is (same name and size). */
+  async lostMusic(filePath: string): Promise<string | undefined> {
+    const current = await fileAt(filePath);
+    const name = path.basename(filePath).toLowerCase();
+    return (await this.missingMedia()).find(
+      (item) => item.type === "BGM" && item.fileName.toLowerCase() === name && item.sizeBytes === current?.size,
+    )?.id;
   }
 
   private async missingMedia(): Promise<ReferencedMedia[]> {
@@ -93,6 +122,15 @@ export class MediaRelink {
    * The picked file may have different content (a re-export). Files found automatically must match name and size.
    */
   async relinkFile(id: string, pickedPath: string, context: ProjectContext): Promise<RelinkResult> {
+    if (id === PHOTO_SOUND_ID && this.photoSound) {
+      await this.photoSound.adopt(pickedPath);
+      return {
+        project: this.store.getProject(),
+        relinkedCount: 1,
+        missing: await this.missing(),
+        stoppedEarly: false,
+      };
+    }
     const lost = await this.missingMedia();
     const target = lost.find((item) => item.id === id);
     if (!target) throw new Error("這個檔案已經找到了，不需要重新連結。");
@@ -126,10 +164,12 @@ export class MediaRelink {
       wanted.set(name, [...(wanted.get(name) ?? []), item]);
     }
     const found = new Map<string, MediaLink>();
+    let needsPhotoSound = await this.photoSoundMissing();
+    let photoSoundFound = 0;
     const deadline = Date.now() + this.searchLimitMs;
     const pending = [folder];
     let stoppedEarly = false;
-    while (pending.length && found.size < lost.length) {
+    while (pending.length && (found.size < lost.length || needsPhotoSound)) {
       const directory = pending.shift()!;
       try {
         for await (const entry of await opendir(directory)) {
@@ -139,28 +179,38 @@ export class MediaRelink {
           }
           const entryPath = path.join(directory, entry.name);
           if (entry.isDirectory()) pending.push(entryPath);
-          else if (entry.isFile())
+          else if (entry.isFile()) {
+            // The download site puts the uploader's name in front.
+            if (needsPhotoSound && entry.name.toLowerCase().endsWith(PHOTO_SOUND_FILE_NAME))
+              await this.photoSound!.adopt(entryPath).then(
+                () => {
+                  needsPhotoSound = false;
+                  photoSoundFound = 1;
+                },
+                () => undefined,
+              );
             for (const item of wanted.get(entry.name.toLowerCase()) ?? []) {
               const link = await this.linkFor(item, entryPath, false).catch(() => undefined);
               // Copies with the same name and size: prefer the one whose modified time also matches.
               if (link && (!found.has(item.id) || (link.sameContent && !found.get(item.id)!.sameContent)))
                 found.set(item.id, link);
             }
+          }
         }
       } catch {
         // A folder without permission does not end the search.
       }
       if (stoppedEarly) break;
     }
-    return this.commit([...found.values()], context, stoppedEarly);
+    const result = await this.commit([...found.values()], context, stoppedEarly);
+    return { ...result, relinkedCount: result.relinkedCount + photoSoundFound };
   }
 
   private async linkFor(item: ReferencedMedia, candidate: string, picked: boolean): Promise<MediaLink> {
     if (!isLocalAbsolutePath(candidate)) throw new Error("請選擇這台電腦上的檔案，不支援網路路徑。");
     const current = await fileAt(candidate);
     if (!current) throw new Error("找不到選取的檔案。");
-    const filePath = await realpath(candidate);
-    if (!isLocalAbsolutePath(filePath)) throw new Error("請選擇這台電腦上的檔案，不支援網路路徑。");
+    const filePath = await localRealpath(candidate);
     const sameSize = current.size === item.sizeBytes;
     if (item.type === "BGM") {
       if (!sameSize)

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ImportProgress, ImportResult } from "../../shared/domain";
+import { musicImportSummary } from "../format";
 import { errorMessage } from "./types";
 import type { ProjectStore } from "./useProjectStore";
 
@@ -66,7 +67,7 @@ export function useImportFlow({ store, setNotice, setError, setPlacementQueue }:
         );
         const parts = [
           dropped.media && importSummary(dropped.media),
-          dropped.musicAddedCount ? `已加入 ${dropped.musicAddedCount} 首配樂` : undefined,
+          dropped.music && musicImportSummary(dropped.music),
         ].filter(Boolean);
         if (parts.length) setNotice(`${parts.join("；")}。`);
         if (dropped.errors.length) setError(dropped.errors.join("\n"));

@@ -1510,6 +1510,7 @@ function projectWithoutInsertionAudio(project: ProjectManifest): unknown {
     recentMainRemovals: _recentMainRemovals,
     introExcludedSegmentIds: _introExcludedSegmentIds,
     recentIntroRemovals: _recentIntroRemovals,
+    recentBgmRemovals: _recentBgmRemovals,
     aiStoryContext: _aiStoryContext,
     aiPublishAssets: _aiPublishAssets,
     introAnalysisResult: _introAnalysisResult,
@@ -1716,12 +1717,16 @@ function runtimePolicyFor(request: ConcatRenderRequest, visualInputCount: number
 export class ConcatRenderService {
   private readonly checkpoints: RenderCheckpointStore;
 
+  private get photoSoundPath(): string | undefined {
+    return this.photoSound?.path;
+  }
+
   constructor(
     private readonly store: ProjectStore,
     private readonly sources: SourceService,
     private readonly ffmpegExecutable = process.env.FFMPEG_PATH || "ffmpeg",
     private readonly ffmpegRunner: FfmpegProgressRunner = runFfmpegWithProgress,
-    private readonly photoSoundPath?: string,
+    private readonly photoSound?: { path?: string },
     private readonly subtitleTranslation?: SubtitleTranslationService,
     private readonly subtitleCacheRoot?: string,
     private readonly silenceDetector: SilenceDetector = new ClipSilenceDetector(ffmpegExecutable),
@@ -3761,7 +3766,9 @@ export class ConcatRenderService {
     const timedSfxInputs = insertionAudioPlan.sfxEvents;
     const photoShutterAppliedCount = timedSfxInputs.filter((event) => event.source === "PACKAGED_SHUTTER").length;
     if (photoShutterAppliedCount > 0 && !this.photoSoundPath) {
-      throw new Error("找不到已驗證的相機快門效果音（SFX），已阻擋含照片的輸出；請重新封裝或確認內建音效仍存在。");
+      throw new Error(
+        "找不到已驗證的相機快門效果音（SFX），已阻擋含照片的輸出；請按上方「重新連結」指定音效檔，或關閉照片的拍照音效。",
+      );
     }
     let shutterInputIndex = inputs.length;
     for (const input of inputs) {
@@ -3922,7 +3929,7 @@ export class ConcatRenderService {
     const postBgmTracks = [...bgmTracks, ...autoDubTracks];
     for (const track of [...postBgmTracks, ...insertionBgmTracks]) {
       if (track.resolutionStatus === "NEEDS_LOCAL_FILE" || !track.sourcePath) {
-        throw new Error(`配樂「${track.fileName}」只有 YouTube 參考連結，尚未指定自有或已授權的本機 MP3，已阻擋輸出。`);
+        throw new Error(`配樂「${track.fileName}」還沒有可用的本機 MP3，已阻擋輸出。請到配樂頁指定檔案。`);
       }
       try {
         if (!(await stat(track.sourcePath)).isFile()) throw new Error();

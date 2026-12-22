@@ -45,6 +45,7 @@ import {
   type ProjectFileState,
   type ProjectHistoryState,
   type ProjectManifest,
+  type RemovedBgmTrack,
   type RemovedIntroSegment,
   type ClipCopyResult,
   type RemovedMainAsset,
@@ -117,6 +118,28 @@ function defaultPhotoSoundEffect(): ProjectManifest["photoSoundEffect"] {
     sha256: DUNES_SHUTTER_EFFECT_SHA256,
     volumePercent: 70,
   };
+}
+
+const clipsWithOwnMusic = (project: ProjectManifest) => [
+  ...project.mediaInsertions,
+  ...project.introSegments,
+  ...project.recentIntroRemovals.map((record) => record.segment),
+];
+
+/** Gives a song that is added again back to the clips that used it, unless they got other music meanwhile. */
+function restoreBgmUses(project: ProjectManifest, track: BgmTrack): number {
+  const same = (item: RemovedBgmTrack) =>
+    item.sizeBytes === track.sizeBytes && item.fileName.toLowerCase() === track.fileName.toLowerCase();
+  const usedBy = new Set((project.recentBgmRemovals ?? []).filter(same).flatMap((item) => item.usedByInstanceIds));
+  if (!usedBy.size) return 0;
+  project.recentBgmRemovals = project.recentBgmRemovals!.filter((item) => !same(item));
+  let count = 0;
+  for (const clip of clipsWithOwnMusic(project)) {
+    if (!usedBy.has(clip.id) || !clip.insertionAudio || clip.insertionAudio.bgmTrackId) continue;
+    clip.insertionAudio = { ...clip.insertionAudio, bgmTrackId: track.id };
+    count += 1;
+  }
+  return count;
 }
 
 function defaultAiStoryContext(): AiStoryContext {
@@ -519,7 +542,12 @@ function migrateProject(raw: Record<string, unknown>): ProjectManifest {
     ? (raw.bgmTracks as BgmTrack[])
         .map((original) =>
           Boolean(original.sourcePath) && !isLocalAbsolutePath(original.sourcePath)
-            ? { ...original, sourcePath: "", resolutionStatus: "NEEDS_LOCAL_FILE" as const }
+            ? {
+                ...original,
+                sourcePath: "",
+                blockedSourcePath: original.sourcePath,
+                resolutionStatus: "NEEDS_LOCAL_FILE" as const,
+              }
             : original,
         )
         .map((track) => ({
@@ -584,6 +612,14 @@ function migrateProject(raw: Record<string, unknown>): ProjectManifest {
     },
     photoSoundEffect: defaultPhotoSoundEffect(),
     bgmTracks,
+    recentBgmRemovals: Array.isArray(raw.recentBgmRemovals)
+      ? (raw.recentBgmRemovals as RemovedBgmTrack[]).filter(
+          (item) =>
+            typeof item?.fileName === "string" &&
+            Number.isFinite(item.sizeBytes) &&
+            Array.isArray(item.usedByInstanceIds),
+        )
+      : undefined,
     sourceAudioVolumePercent,
     aiStoryContext: normalizeAiStoryContext(raw.aiStoryContext),
     // Explicit key so a malformed value from ...raw is dropped rather than kept.
@@ -1343,9 +1379,14 @@ export class ProjectStore {
       });
       project.bgmTracks = project.bgmTracks.map((track) => {
         const link = music.get(track.id);
-        return link && track.sourcePath === link.previousPath
-          ? { ...track, sourcePath: link.filePath, fileName: path.basename(link.filePath) }
-          : track;
+        if (!link || (track.sourcePath || track.blockedSourcePath || "") !== link.previousPath) return track;
+        const { blockedSourcePath: _blocked, ...rest } = track;
+        return {
+          ...rest,
+          sourcePath: link.filePath,
+          fileName: path.basename(link.filePath),
+          resolutionStatus: "READY" as const,
+        };
       });
       // Other footage may not match the reviewed subtitles any more.
       const affectsIntro = project.introSegments.some((item) => changed.includes(item.assetId));
@@ -2044,8 +2085,9 @@ export class ProjectStore {
     tracks: BgmTrack[],
     context?: ProjectContext,
     signal?: AbortSignal,
-  ): Promise<{ project: ProjectManifest; addedCount: number; duplicateUrls: string[] }> {
+  ): Promise<{ project: ProjectManifest; addedCount: number; restoredUseCount: number; duplicateUrls: string[] }> {
     let addedCount = 0;
+    let restoredUseCount = 0;
     const duplicateUrls: string[] = [];
     const project = await this.mutate(
       (draft) => {
@@ -2060,6 +2102,7 @@ export class ProjectStore {
           draft.bgmTracks.push(validateBgmTrack({ ...track, timelineInMs: cursor, timelineOutMs: cursor + span }));
           cursor += span;
           if (track.sourceUrl) existingUrls.add(track.sourceUrl);
+          restoredUseCount += restoreBgmUses(draft, track);
           addedCount++;
         }
       },
@@ -2067,7 +2110,7 @@ export class ProjectStore {
       context,
       signal,
     );
-    return { project, addedCount, duplicateUrls };
+    return { project, addedCount, restoredUseCount, duplicateUrls };
   }
 
   async resolveBgmTrack(
@@ -2125,15 +2168,18 @@ export class ProjectStore {
   }
   async removeBgmTrack(trackId: string): Promise<ProjectManifest> {
     return this.mutate((project) => {
+      const removed = project.bgmTracks.find((track) => track.id === trackId);
       project.bgmTracks = project.bgmTracks.filter((track) => track.id !== trackId);
       // Clear references in the same history transaction as the deletion, not on the next reopen.
-      for (const occurrence of [
-        ...project.mediaInsertions,
-        ...project.introSegments,
-        ...project.recentIntroRemovals.map((record) => record.segment),
-      ]) {
-        if (occurrence.insertionAudio?.bgmTrackId === trackId)
-          occurrence.insertionAudio = { ...occurrence.insertionAudio, bgmTrackId: undefined };
+      const usedByInstanceIds: string[] = [];
+      for (const occurrence of clipsWithOwnMusic(project)) {
+        if (occurrence.insertionAudio?.bgmTrackId !== trackId) continue;
+        occurrence.insertionAudio = { ...occurrence.insertionAudio, bgmTrackId: undefined };
+        usedByInstanceIds.push(occurrence.id);
+      }
+      if (removed && usedByInstanceIds.length) {
+        const { fileName, sizeBytes } = removed;
+        project.recentBgmRemovals = [...(project.recentBgmRemovals ?? []), { fileName, sizeBytes, usedByInstanceIds }];
       }
     });
   }

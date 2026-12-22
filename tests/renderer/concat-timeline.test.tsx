@@ -71,6 +71,8 @@ describe("buildTimelineOverview", () => {
     const model = buildTimelineOverview(project);
     expect(model.introMs).toBe(4000);
     expect(model.intro.map((b) => [b.startMs, b.endMs])).toEqual([[0, 4000]]);
+    // The player finds the clip's own music and photo sound with this.
+    expect(model.intro[0].audioInstanceId).toBe(project.introSegments[0].id);
     expect(model.main.map((b) => b.assetId)).toEqual(["v1", "p1", "v2"]);
     expect(model.main[0].startMs).toBe(4000);
     expect(model.totalMs).toBe(4000 + 10_000 + 5000 + 10_000);

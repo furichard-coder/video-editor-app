@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MissingMedia, ProjectManifest } from "../../shared/domain";
 import { Modal } from "../ui/Modal";
+import { lostSoundsFound } from "../film/sound-urls";
 import { errorMessage } from "./types";
+
+const PHOTO_SOUND_HELP =
+  "照片的拍照音效。沒有這個檔案時，可到 pixabay.com 搜尋「Camera Shutter Click 14671」下載，再指定下載的檔案。";
 
 interface MissingMediaBannerProps {
   project: ProjectManifest;
@@ -38,6 +42,12 @@ export function MissingMediaBanner({ project, setProject, setNotice }: MissingMe
     return () => window.removeEventListener("focus", check);
   }, [check, paths]);
 
+  const known = useRef(missing);
+  useEffect(() => {
+    if (known.current.some((item) => !missing.some((now) => now.id === item.id))) lostSoundsFound();
+    known.current = missing;
+  }, [missing]);
+
   const relink = async (mediaId?: string) => {
     setBusy(true);
     setMessage(undefined);
@@ -67,8 +77,9 @@ export function MissingMediaBanner({ project, setProject, setNotice }: MissingMe
     <>
       <div className="notice warning notice-with-action" role="alert">
         <span>
-          找不到 {missing.length} 個檔案：{missing[0].fileName}
-          {missing.length > 1 ? " 等" : ""}。可能是搬了位置，或硬碟還沒接上。
+          {missing.every((item) => item.type === "SFX")
+            ? "找不到照片的拍照音效檔。預覽不會有拍照聲，也無法輸出含拍照聲的影片。"
+            : `找不到 ${missing.length} 個檔案：${missing[0].fileName}${missing.length > 1 ? " 等" : ""}。可能是搬了位置，或硬碟還沒接上。`}
         </span>
         <button className="btn btn--secondary btn--sm" type="button" onClick={() => setOpen(true)}>
           重新連結…
@@ -105,7 +116,7 @@ export function MissingMediaBanner({ project, setProject, setNotice }: MissingMe
               <li key={item.id}>
                 <div>
                   <strong>{item.fileName}</strong>
-                  <small>{item.filePath || "沒有可用的路徑"}</small>
+                  <small>{item.type === "SFX" ? PHOTO_SOUND_HELP : item.filePath || "沒有可用的路徑"}</small>
                 </div>
                 <button
                   className="btn btn--secondary btn--sm"

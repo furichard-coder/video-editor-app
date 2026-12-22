@@ -30,6 +30,7 @@ import { MediaRelink } from "../services/media-relink";
 import type { ProjectContext, ProjectStore } from "../services/project-store";
 import type { SourceService } from "../services/source-service";
 import { emptyCancelledResult, MEDIA_DIALOG_FILTERS } from "../services/source-service";
+import type { PhotoSound } from "../services/photo-sound";
 import type { PreviewCache } from "../services/preview-cache";
 import type { UserPreferencesStore } from "../services/user-preferences";
 
@@ -48,6 +49,7 @@ export interface ProjectIpcDeps {
   sources: SourceService;
   previews: PreviewCache;
   userPreferences: UserPreferencesStore;
+  photoSound: PhotoSound;
   admission: ProjectAdmission;
   /** Throws a Traditional Chinese error while any job would make a project switch unsafe. */
   assertNoRunningProjectJobs: () => void;
@@ -71,7 +73,7 @@ export interface ProjectIpcStatus {
 export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   const { ipcMain, store, sources, previews, userPreferences, admission, assertNoRunningProjectJobs } = deps;
   const { runProjectScopedJob } = admission;
-  const mediaRelink = new MediaRelink(store);
+  const mediaRelink = new MediaRelink(store, undefined, deps.photoSound);
   let importController: AbortController | undefined;
   const previewJobs = new SharedJobs();
 
@@ -218,7 +220,11 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
       title: mediaId ? `找出「${target?.fileName ?? "檔案"}」現在的位置` : "選擇素材現在所在的資料夾",
       defaultPath: userPreferences.getLastDirectory("SOURCE_FOLDER", app.getPath("videos")),
       properties: [mediaId ? "openFile" : "openDirectory"],
-      filters: target?.type === "SOURCE" ? MEDIA_DIALOG_FILTERS : undefined,
+      filters: !target
+        ? undefined
+        : target.type === "SOURCE"
+          ? MEDIA_DIALOG_FILTERS
+          : [{ name: "MP3 音訊", extensions: ["mp3"] }],
     };
     const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     if (result.canceled || !result.filePaths[0]) return null;

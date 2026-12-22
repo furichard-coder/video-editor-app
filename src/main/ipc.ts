@@ -23,6 +23,7 @@ import { SubtitleTranslationService } from "./services/subtitle-translation";
 import { SubtitlePreviewService } from "./services/subtitle-preview";
 import { MusicSuggestionService } from "./services/music-suggestion";
 import { AiPublishAssetsService } from "./services/ai-publish-assets";
+import type { PhotoSound } from "./services/photo-sound";
 import { RenderPowerGuard } from "./services/render-power-guard";
 import { RenderHardwareService } from "./services/render-hardware";
 import { RenderBenchmarkService } from "./services/render-benchmark";
@@ -76,6 +77,7 @@ export function registerIpc(
   renderCommands: RenderCommandState,
   remoteControl: RemoteControlServer,
   postSuccessPower: PostSuccessPowerScheduler,
+  photoSound: PhotoSound,
 ): {
   sealForUpdate: () => () => void;
   blockingWorkReason: (options?: { ignoreRenderAdmission?: boolean }) => string | undefined;
@@ -165,6 +167,7 @@ export function registerIpc(
     sources,
     previews,
     userPreferences,
+    photoSound,
     admission,
     assertNoRunningProjectJobs,
   });
@@ -239,7 +242,7 @@ export function registerIpc(
     return {
       project: store.getProject(),
       media,
-      musicAddedCount: added?.addedCount ?? 0,
+      music: added,
       errors: [...(media?.errors ?? []), ...(added?.errors ?? [])],
     };
   });

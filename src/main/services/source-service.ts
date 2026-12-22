@@ -1,9 +1,10 @@
-import { opendir, realpath, stat } from "node:fs/promises";
+import { opendir, stat } from "node:fs/promises";
 import path from "node:path";
 import { isLocalAbsolutePath } from "../../shared/local-path";
 import type { ImportProgress, ImportResult, ProjectManifest, SourceAsset, SourceKind } from "../../shared/domain";
 import { DEFAULT_IMAGE_DURATION_MS } from "../../shared/domain";
 import { normalizedPathIdentity, previewCacheKey } from "./identity";
+import { localRealpath } from "./local-realpath";
 import { MediaProbe } from "./media-probe";
 import { fileVersion, sameFileContent, sameFileVersion, type FileVersion } from "./file-version";
 import {
@@ -127,7 +128,7 @@ export class SourceService {
         currentName: path.basename(sourcePath),
       });
       try {
-        const canonicalPath = await realpath(sourcePath);
+        const canonicalPath = await localRealpath(sourcePath);
         const id = normalizedPathIdentity(canonicalPath);
         if (existingIds.has(id) || uniqueSelected.has(id)) {
           duplicateCount += 1;

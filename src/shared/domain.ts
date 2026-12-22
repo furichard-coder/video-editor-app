@@ -780,6 +780,8 @@ export interface PlacementRequest {
 export interface BgmTrack {
   id: string;
   sourcePath: string;
+  /** As for footage: a network path found in a loaded project, never opened. */
+  blockedSourcePath?: string;
   fileName: string;
   sizeBytes: number;
   durationMs: number;
@@ -1257,6 +1259,7 @@ export interface ProjectManifest {
   mainStartCue: MainStartCueSettings;
   photoSoundEffect: PhotoSoundEffectConfig;
   bgmTracks: BgmTrack[];
+  recentBgmRemovals?: RemovedBgmTrack[];
   sourceAudioVolumePercent?: number;
   aiStoryContext: AiStoryContext;
   aiPublishAssets?: AiPublishAssets;
@@ -1296,7 +1299,7 @@ export interface ImportResult {
 interface DroppedImportResult {
   project: ProjectManifest;
   media?: ImportResult;
-  musicAddedCount: number;
+  music?: Pick<BgmImportResult, "addedCount" | "relinkedCount" | "restoredUseCount">;
   errors: string[];
 }
 
@@ -1334,7 +1337,8 @@ export interface ImageDurationUpdateResult {
 /** A file the project uses that is not at its recorded location. */
 export interface MissingMedia {
   id: string;
-  type: "SOURCE" | "BGM";
+  /** SFX is the camera sound for photos, which belongs to the app and not to the project. */
+  type: "SOURCE" | "BGM" | "SFX";
   fileName: string;
   filePath: string;
 }
@@ -1370,6 +1374,10 @@ export interface ProjectFileState {
 export interface BgmImportResult {
   cancelled: boolean;
   addedCount: number;
+  /** Songs the project was looking for; they went back to their old place instead of being added. */
+  relinkedCount?: number;
+  /** Clips that got a removed song back. */
+  restoredUseCount?: number;
   errors: string[];
   project: ProjectManifest;
 }
@@ -2183,6 +2191,13 @@ export interface RemovedMainAsset {
   wasPending: boolean;
   previousSortMode: SortMode;
   removedAt: string;
+}
+
+/** Which clips used a removed song, so that adding the same file again gives it back to them. */
+export interface RemovedBgmTrack {
+  fileName: string;
+  sizeBytes: number;
+  usedByInstanceIds: string[];
 }
 
 export interface RemovedIntroSegment {

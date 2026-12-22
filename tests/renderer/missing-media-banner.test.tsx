@@ -44,3 +44,11 @@ it("checks again when the window gets focus and stays hidden while nothing is mi
   fireEvent.focus(window);
   expect(await screen.findByRole("alert")).toHaveTextContent("找不到 1 個檔案：a.mp4");
 });
+
+it("says what is wrong when only the camera sound is gone", async () => {
+  const sound = { id: "photo-sound", type: "SFX" as const, fileName: "camera-shutter-click-14671.mp3", filePath: "" };
+  mount({ listMissingMedia: vi.fn(async () => [sound]) });
+  expect(await screen.findByRole("alert")).toHaveTextContent("找不到照片的拍照音效檔");
+  fireEvent.click(screen.getByRole("button", { name: "重新連結…" }));
+  expect(screen.getByText(/pixabay\.com/)).toBeInTheDocument();
+});
