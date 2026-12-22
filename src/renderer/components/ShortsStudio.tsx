@@ -68,6 +68,7 @@ export function ShortsStudio({ project, onProjectUpdated, onClose }: Props) {
   const captureOperation = useProjectOperationLifetime(project.id);
   const [segments, setSegments] = useState<IntroSuggestion[]>(() => structuredClone(project.introSegments));
   const [framing, setFraming] = useState<ShortsFraming>(() => normalizeShortsFraming(project.shortsFraming));
+  const cropRef = useRef<HTMLDivElement>(null);
   const [previewSegmentId, setPreviewSegmentId] = useState<string>();
   const [videoCodec, setVideoCodec] = useState<RenderVideoCodec>("H265_QSV");
   const bgmChoices = useMemo(
@@ -460,14 +461,16 @@ export function ShortsStudio({ project, onProjectUpdated, onClose }: Props) {
           </div>
         </div>
         {previewSegment && (
-          <ShortsCropFrame
-            asset={assets.get(previewSegment.assetId)}
-            range={previewSegment}
-            value={framing}
-            disabled={busy}
-            onChange={setFraming}
-            onCommit={commitFraming}
-          />
+          <div ref={cropRef}>
+            <ShortsCropFrame
+              asset={assets.get(previewSegment.assetId)}
+              range={previewSegment}
+              value={framing}
+              disabled={busy}
+              onChange={setFraming}
+              onCommit={commitFraming}
+            />
+          </div>
         )}
         <AudioProtectionSettings compact value={audioProtection} disabled={busy} onChange={updateAudioProtection} />
         {segments.length ? (
@@ -491,7 +494,10 @@ export function ShortsStudio({ project, onProjectUpdated, onClose }: Props) {
                       className="btn btn--quiet btn--sm"
                       aria-pressed={previewSegment?.id === segment.id}
                       disabled={busy}
-                      onClick={() => setPreviewSegmentId(segment.id)}
+                      onClick={() => {
+                        setPreviewSegmentId(segment.id);
+                        cropRef.current?.scrollIntoView?.({ block: "nearest" });
+                      }}
                     >
                       預覽這段
                     </button>

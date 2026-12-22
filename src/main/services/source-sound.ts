@@ -13,3 +13,17 @@ export const needsPictureRead = (sourcePath: string): boolean => COUNTS_FROM_USE
  */
 export const pictureReadArguments = (sourcePath: string, inputIndex = 0): string[] =>
   needsPictureRead(sourcePath) ? ["-map", `${inputIndex}:v:0?`, "-c", "copy", "-frames:v", "1", "-f", "null", "-"] : [];
+
+/**
+ * Filters that start a short sound at `startMs`. Not `adelay`: it can lose its delay when the whole sound arrives in
+ * one piece, and the sound then plays at the start of the film.
+ */
+export function soundAt(sound: string, startMs: number, rest: string, name: string): string[] {
+  const start = Math.max(0, Math.round(startMs));
+  if (!start) return [`${sound},${rest}`];
+  return [
+    `anullsrc=r=48000:cl=stereo:d=${start / 1000}[${name}wait]`,
+    `${sound}[${name}sound]`,
+    `[${name}wait][${name}sound]concat=n=2:v=0:a=1,${rest}`,
+  ];
+}

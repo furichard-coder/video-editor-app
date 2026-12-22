@@ -241,7 +241,10 @@ describe("Shorts 9:16 frame", () => {
       }),
     );
     const row = screen.getByText("photo.jpg").closest("article")!;
+    const scrollIntoView = vi.fn();
+    screen.getByRole("region", { name: "Shorts 9:16 畫面範圍" }).parentElement!.scrollIntoView = scrollIntoView;
     fireEvent.click(within(row).getByRole("button", { name: "預覽這段" }));
+    expect(scrollIntoView).toHaveBeenCalled();
     expect(await screen.findByAltText("photo.jpg 預覽")).toHaveAttribute("src", "photo://p");
     expect(api.ensurePreview).toHaveBeenCalledWith("p", "IMAGE_PREVIEW");
     fireEvent.click(screen.getByRole("button", { name: "裁切成 9:16 滿版" }));

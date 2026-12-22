@@ -73,7 +73,7 @@ import {
 import type { SubtitleTranslationService } from "./subtitle-translation";
 import { normalizeWatermarkSettings, watermarkAppliesToPurpose, watermarkRenderedText } from "../../shared/watermark";
 import { sanitizeAudioProtectionOptions, sanitizeBgmScopeSelection } from "./user-preferences";
-import { needsPictureRead, pictureReadArguments, soundOnClipTime } from "./source-sound";
+import { needsPictureRead, pictureReadArguments, soundAt, soundOnClipTime } from "./source-sound";
 import { AI_VOICE_VERSION, type VoiceSeparation } from "./voice-separation";
 import { ClipSilenceDetector, type SilenceDetector } from "./silence-detection";
 import { usesBlurredCanvas } from "../../shared/output-canvas";
@@ -170,6 +170,8 @@ export interface ConcatInput {
   volumeSegments?: VolumeSegment[];
   colorFilters?: string[];
   zoomSegments?: ZoomSegment[];
+  /** The video's own levels are 0-255. Set after the checkpoint keys, which do not contain it. */
+  fullRange?: boolean;
   /** Set only for Shorts that cut a 9:16 frame out of the picture. */
   shortsFraming?: ShortsFraming;
   mainStartCard?: MainStartCardOptions & {
@@ -582,10 +584,16 @@ function zoomExpression(
  * little sound along prevents that. It is part of the graph, as a second output would stop FFmpeg's progress report.
  */
 const pictureHidesItsStart = (input: ConcatInput) =>
-  !input.isImage && input.hasAudio && needsPictureRead(input.sourcePath);
+  !input.isImage &&
+  input.hasAudio &&
+  (input.startMs ?? 0) < LATEST_PICTURE_START_MS &&
+  needsPictureRead(input.sourcePath);
 const ONE_SAMPLE_OF_SOUND = "atrim=end_sample=1,anullsink";
-/** Only a clip whose IN point is before its first picture was affected; saved segments with a later IN point stay valid. */
-const LATEST_PICTURE_START_MS = 10_000;
+/**
+ * A clip that starts later than this is past its first picture. Reading its sound too would only cost memory: FFmpeg
+ * keeps every decoded picture until the sound delivers something, which never happens where the sound has ended.
+ */
+const LATEST_PICTURE_START_MS = 3_000;
 
 /** Cuts the shared Shorts frame out of the upright picture: the same rectangle as shortsCropRect(), on even pixels. */
 export function shortsCropFilter(framing: ShortsFraming): string {
@@ -634,6 +642,8 @@ export function buildConcatFilterGraph(
   const fps = "fps=30000/1001:start_time=0";
   inputs.forEach((input, index) => {
     if (wantVideo) {
+      // Segments are joined without re-encoding, so a JPG or full-range video must not leave one of them in another range.
+      const range = `scale=out_range=tv${input.isImage ? ":out_color_matrix=bt709" : ""}`;
       const colorChain = !inputsAreNormalized && input.colorFilters?.length ? `,${input.colorFilters.join(",")}` : "";
       const zooms = inputsAreNormalized || input.isImage || input.mainStartCard ? [] : localZoomSegments(input);
       const baseVideoLabel = zooms.length || input.mainStartCard ? `vbase${index}` : `v${index}`;
@@ -664,7 +674,7 @@ export function buildConcatFilterGraph(
         filters.push(`[${sourceVideoLabel}]setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`);
       } else if (portrait && input.shortsFraming?.mode === "CROP" && !input.mainStartCard) {
         filters.push(
-          `[${sourceVideoLabel}]${fps},${shortsCropFilter(input.shortsFraming)},scale=${width}:${height}${colorChain},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`,
+          `[${sourceVideoLabel}]${fps},${shortsCropFilter(input.shortsFraming)},scale=${width}:${height}${colorChain},${range},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`,
         );
       } else if (
         !inputsAreNormalized &&
@@ -678,11 +688,11 @@ export function buildConcatFilterGraph(
           `[pfg${index}]scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2[front${index}]`,
         );
         filters.push(
-          `[blur${index}][front${index}]overlay=(W-w)/2:(H-h)/2${colorChain},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`,
+          `[blur${index}][front${index}]overlay=(W-w)/2:(H-h)/2${colorChain},${range},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`,
         );
       } else {
         filters.push(
-          `[${sourceVideoLabel}]${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black${colorChain},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`,
+          `[${sourceVideoLabel}]${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black${colorChain},${range},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`,
         );
       }
       if (zooms.length) {
@@ -884,7 +894,12 @@ export function buildConcatFilterGraph(
     const inputIndex = inputs.length + shutterInputCount + bgmInputs.length + eventIndex;
     const label = `sfx${eventIndex}`;
     filters.push(
-      `[${inputIndex}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=${ffmpegNumber(event.volumePercent / 100)},adelay=${Math.round(event.timelineStartMs)}:all=1,apad,atrim=duration=${ffmpegNumber(expectedDurationMs / 1000)}[${label}]`,
+      ...soundAt(
+        `[${inputIndex}:a:0]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=${ffmpegNumber(event.volumePercent / 100)}`,
+        event.timelineStartMs,
+        `apad,atrim=duration=${ffmpegNumber(expectedDurationMs / 1000)}[${label}]`,
+        label,
+      ),
     );
     sfxLabels.push(label);
   });
@@ -1475,6 +1490,7 @@ function legacyInputCheckpointKey(input: ConcatInput, index: number): string {
     mainStartCard: card,
     checkpointKey: _newCheckpointKey,
     sourceRenderIdentity: _newSourceIdentity,
+    fullRange: _fullRange,
     observedSourceVersion: _sourceVersion,
     ...legacyStableInput
   } = input;
@@ -2690,10 +2706,13 @@ export class ConcatRenderService {
           portrait: job.portrait,
           videoCodec: job.videoCodec,
           overlays: job.overlayKey,
-          ...(segmentRenderInputs(job.inputs, plan, segment).some(
-            (input) => pictureHidesItsStart(input) && (input.startMs ?? 0) < LATEST_PICTURE_START_MS,
-          )
+          ...(segmentRenderInputs(job.inputs, plan, segment).some(pictureHidesItsStart)
             ? { pictureTimingVersion: 1 }
+            : {}),
+          ...(job.inputs
+            .slice(segment.firstClip, segment.lastClip + 1)
+            .some((input) => input.isImage || input.fullRange)
+            ? { colorRangeVersion: 1 }
             : {}),
         }),
       );
@@ -4024,6 +4043,10 @@ export class ConcatRenderService {
       });
     });
     for (const [input, readable] of readablePaths) input.sourcePath = readable;
+    for (const input of inputs) {
+      const colorRange = assetsById.get(input.assetId!)?.mediaInfo?.colorRange;
+      if (colorRange === "pc" || colorRange === "jpeg") input.fullRange = true;
+    }
     const requestedBgmScopes = validateBgmScopeSelection(request.bgmScopes);
     const bgmScopesApplied: BgmScopeSelection =
       purpose === "CLIP" || request.includeBgm === false

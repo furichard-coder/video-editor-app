@@ -70,7 +70,7 @@ export function IntroStudio(props: IntroStudioProps) {
     manualAssetId,
     moreMenuSegmentId,
     moveSuggestion,
-    mutateProject,
+    writeFromControl,
     notice,
     onOpenMaterialAnalysis,
     outputSegmentMaxMs,
@@ -331,7 +331,7 @@ export function IntroStudio(props: IntroStudioProps) {
                 introThumbnails={introThumbnails}
                 moreMenuSegmentId={moreMenuSegmentId}
                 moveSuggestion={moveSuggestion}
-                mutateProject={mutateProject}
+                writeFromControl={writeFromControl}
                 onOpenMaterialAnalysis={onOpenMaterialAnalysis}
                 outputSegmentMaxMs={outputSegmentMaxMs}
                 persistSuggestionRange={persistSuggestionRange}
