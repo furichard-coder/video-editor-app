@@ -73,6 +73,7 @@ import {
 import type { SubtitleTranslationService } from "./subtitle-translation";
 import { normalizeWatermarkSettings, watermarkAppliesToPurpose, watermarkRenderedText } from "../../shared/watermark";
 import { sanitizeAudioProtectionOptions, sanitizeBgmScopeSelection } from "./user-preferences";
+import { readColorSpace } from "./source-color";
 import { needsPictureRead, pictureReadArguments, soundAt, soundOnClipTime } from "./source-sound";
 import { AI_VOICE_VERSION, type VoiceSeparation } from "./voice-separation";
 import { ClipSilenceDetector, type SilenceDetector } from "./silence-detection";
@@ -170,8 +171,8 @@ export interface ConcatInput {
   volumeSegments?: VolumeSegment[];
   colorFilters?: string[];
   zoomSegments?: ZoomSegment[];
-  /** The video names its colour space. Set after the checkpoint keys, which do not contain it. */
-  hasColorSpace?: boolean;
+  /** The colour space the video names. Set after the checkpoint keys, which do not contain it. */
+  colorSpace?: string;
   /** Set only for Shorts that cut a 9:16 frame out of the picture. */
   shortsFraming?: ShortsFraming;
   mainStartCard?: MainStartCardOptions & {
@@ -644,12 +645,16 @@ export function buildConcatFilterGraph(
     if (wantVideo) {
       // Segments are joined without re-encoding, and FFmpeg would match each one to the clips it happens to hold. So
       // every clip ends in one range and colour space. A video that names no colour space is taken as BT.709.
-      const range = `scale=out_range=tv${input.isImage || input.hasColorSpace ? ":out_color_matrix=bt709" : ""},setparams=colorspace=bt709`;
+      const range = `scale=out_range=tv${input.isImage || input.colorSpace ? ":out_color_matrix=bt709" : ""},setparams=colorspace=bt709`;
       const colorChain = !inputsAreNormalized && input.colorFilters?.length ? `,${input.colorFilters.join(",")}` : "";
       const zooms = inputsAreNormalized || input.isImage || input.mainStartCard ? [] : localZoomSegments(input);
       const baseVideoLabel = zooms.length || input.mainStartCard ? `vbase${index}` : `v${index}`;
       const hardwareDecoded = options.hardwareDecodedInputIndexes?.has(index) === true;
       let sourceVideoLabel = `${index}:v:0`;
+      if (!inputsAreNormalized && input.colorSpace) {
+        filters.push(`[${sourceVideoLabel}]setparams=colorspace=${input.colorSpace}[vnamed${index}]`);
+        sourceVideoLabel = `vnamed${index}`;
+      }
       const orientationFilter =
         !inputsAreNormalized && !input.isImage
           ? orientationNormalizationFilter(input.orientationRotationDegrees)
@@ -1415,7 +1420,7 @@ function decoderName(indexes: ReadonlySet<number>, backend?: HardwareDecodeBacke
 
 function isHardwareDecodeFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /qsv|mfx|d3d11|dxva|cuda|nvdec|cuvid|hwaccel|hwdownload|hardware device|device creation|unsupported.*device/i.test(
+  return /qsv|mfx|d3d11|dxva|cuda|nvdec|cuvid|hwaccel|hwdownload|hardware device|hardware accelerator failed|decode error rate|device creation|unsupported.*device/i.test(
     message,
   );
 }
@@ -1437,6 +1442,8 @@ export function buildInputArguments(
   hardwareDecodeBackend: HardwareDecodeBackend = "D3D11",
 ) {
   return [
+    // One picture that the hardware could not decode would be replaced by the one before it, without an error.
+    ...(hardwareDecodeIndexes.size ? ["-max_error_rate", "0"] : []),
     ...inputs.flatMap((input, inputIndex) =>
       input.isImage
         ? [
@@ -1486,7 +1493,7 @@ function legacyInputCheckpointKey(input: ConcatInput, index: number): string {
     mainStartCard: card,
     checkpointKey: _newCheckpointKey,
     sourceRenderIdentity: _newSourceIdentity,
-    hasColorSpace: _hasColorSpace,
+    colorSpace: _colorSpace,
     observedSourceVersion: _sourceVersion,
     ...legacyStableInput
   } = input;
@@ -1883,19 +1890,15 @@ export class ConcatRenderService {
     this.checkpoints = checkpointStore ?? new RenderCheckpointStore(store.getRenderStateRoot());
   }
 
-  /** The colour space each video names. Projects read before v0.93 did not note it, so those files are asked here. */
+  /** The colour space each video names. */
   private async colorSpaces(assets: SourceAsset[], signal?: AbortSignal): Promise<Map<string, string | undefined>> {
     const found = new Map<string, string | undefined>();
     const waiting = assets.filter((asset) => asset.kind === "VIDEO");
     const worker = async () => {
       for (let asset = waiting.shift(); asset; asset = waiting.shift()) {
         signal?.throwIfAborted();
-        const known = asset.mediaInfo?.colorSpace;
         // A file that cannot be read here fails later, with its own message.
-        found.set(
-          asset.id,
-          known ?? (await new MediaProbe().probe(asset.sourcePath, signal).catch(() => undefined))?.colorSpace,
-        );
+        found.set(asset.id, await readColorSpace(asset.sourcePath, signal).catch(() => undefined));
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
@@ -4055,10 +4058,7 @@ export class ConcatRenderService {
     });
     for (const [input, readable] of readablePaths) input.sourcePath = readable;
     const colorSpaces = await this.colorSpaces([...assetsById.values()], signal);
-    for (const input of inputs) {
-      const colorSpace = colorSpaces.get(input.assetId!);
-      if (colorSpace && colorSpace !== "unknown" && colorSpace !== "reserved") input.hasColorSpace = true;
-    }
+    for (const input of inputs) input.colorSpace = colorSpaces.get(input.assetId!);
     const requestedBgmScopes = validateBgmScopeSelection(request.bgmScopes);
     const bgmScopesApplied: BgmScopeSelection =
       purpose === "CLIP" || request.includeBgm === false

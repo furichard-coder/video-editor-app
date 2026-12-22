@@ -619,8 +619,6 @@ export interface BasicMediaInfo {
   videoCodec?: string;
   pixelFormat?: string;
   colorRange?: string;
-  /** "unknown" when the file does not say. Missing in projects read before v0.93. */
-  colorSpace?: string;
   audioCodec?: string;
   audioChannels?: number;
   audioChannelLayout?: string;

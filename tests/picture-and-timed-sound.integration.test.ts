@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildConcatFilterGraph, buildInputArguments, type ConcatInput } from "../src/main/services/concat-render";
 import { MediaProbe } from "../src/main/services/media-probe";
 import { runProcess } from "../src/main/services/process-runner";
+import { readColorSpace } from "../src/main/services/source-color";
 import { soundAt } from "../src/main/services/source-sound";
 import { escapeFfmpegFilterPath } from "../src/main/services/subtitle-burn-in";
 
@@ -100,9 +101,30 @@ describe("colours of every clip in the film", () => {
         `format=gbrp,scale=out_color_matrix=${matrix}:out_range=tv,format=yuv420p,setparams=colorspace=${tag}`,
         file(name),
       );
+    // The file names its colour space, the pictures in it do not.
+    await ffmpeg(
+      ...["-i", file("unnamed.mp4"), "-c:v", "libx265", "-x265-params", "log-level=error:crf=1", file("bare.mp4")],
+    );
+    await ffmpeg(
+      "-i",
+      file("bare.mp4"),
+      "-c",
+      "copy",
+      ...["-colorspace", "-color_primaries", "-color_trc"].flatMap((o) => [o, "bt709"]),
+      file("outside.mp4"),
+    );
+    await ffmpeg("-f", "lavfi", "-i", red, "-c:v", "qtrle", "-pix_fmt", "rgb24", file("rgb.mov"));
+  });
+
+  it("are read from the picture, or else from the file", async () => {
+    const names = ["unnamed.mp4", "named.mp4", "old.mp4", "outside.mp4", "rgb.mov"];
+    const spaces = await Promise.all(names.map((name) => readColorSpace(file(name))));
+    expect(spaces).toEqual([undefined, "bt709", "smpte170m", "bt709", "gbr"]);
   });
 
   it.each([
+    [["outside.mp4"]],
+    [["rgb.mov", "unnamed.mp4"]],
     [["unnamed.mp4"]],
     [["old.mp4"]],
     [["unnamed.mp4", "red.jpg"]],
@@ -116,14 +138,12 @@ describe("colours of every clip in the film", () => {
     const inputs: ConcatInput[] = [];
     for (const entry of names) {
       const [name, zoomed] = entry.split(" ");
-      const { colorSpace } = await probe.probe(file(name));
-      if (name === "unnamed.mp4") expect(colorSpace).toBe("unknown");
       inputs.push({
         sourcePath: file(name),
         durationMs: 1_000,
         hasAudio: false,
         isImage: name.endsWith(".jpg"),
-        hasColorSpace: colorSpace !== "unknown",
+        colorSpace: name.endsWith(".jpg") ? undefined : await readColorSpace(file(name)),
         ...(zoomed
           ? {
               zoomSegments: [
@@ -140,7 +160,8 @@ describe("colours of every clip in the film", () => {
       ...["-filter_complex", graph.filterGraph, "-map", `[${graph.videoOutputLabel}]`],
       ...["-c:v", "libx264", "-crf", "1", "-pix_fmt", "yuv420p", output],
     );
-    expect(await probe.probe(output)).toMatchObject({ pixelFormat: "yuv420p", colorRange: "tv", colorSpace: "bt709" });
+    expect(await probe.probe(output)).toMatchObject({ pixelFormat: "yuv420p", colorRange: "tv" });
+    expect(await readColorSpace(output)).toBe("bt709");
     for (let index = 0; index < names.length; index += 1) {
       const raw = file("frame.yuv");
       await ffmpeg("-ss", String(index * 0.7 + 0.45), "-i", output, "-frames:v", "1", "-f", "rawvideo", raw);
