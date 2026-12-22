@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { dialog, BrowserWindow, app } from "electron";
 import path from "node:path";
 import type {
@@ -192,8 +192,10 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
     assertNoRunningProjectJobs();
     const context = store.getProjectContext();
     const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
-    const directory = store.backupDirectory();
-    await mkdir(directory, { recursive: true });
+    const own = store.backupDirectory();
+    await mkdir(own, { recursive: true });
+    // A project without backups yet (just created, for example) shows the folders of all projects instead.
+    const directory = (await readdir(own)).length ? own : path.dirname(own);
     const options: Electron.OpenDialogOptions = {
       title: "從自動備份開啟（檔名是備份時間）",
       defaultPath: directory,
@@ -354,7 +356,11 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
     hasActiveImport: () => Boolean(importController),
     activePreviewCount: () => previewJobs.size,
     files: {
-      importMedia: (paths, report) => importPaths(paths, store.getProjectContext(), report),
+      importMedia: async (paths, report) => {
+        // Choosing new files on screen replaces a running import; a request from elsewhere must not.
+        if (importController) throw new Error("正在匯入其他素材，請等它完成再試。");
+        return importPaths(paths, store.getProjectContext(), report);
+      },
       openProject: async (filePath) => {
         assertNoRunningProjectJobs();
         return openProjectAt(filePath);

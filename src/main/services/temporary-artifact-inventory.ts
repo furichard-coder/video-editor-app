@@ -39,8 +39,8 @@ async function discoverRegisteredRoots(configuredRoots: readonly string[]): Prom
   return [...roots.values()];
 }
 
-/** `.<output name>.<checkpoint id>.resume`, see `RenderCheckpointStore.create`. */
-const WORK_ROOT = /^\..+\.([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.resume$/i;
+/** `.<output name>.<checkpoint id>.resume`, see `RenderCheckpointStore.create`; a migrated one also names the version. */
+const WORK_ROOT = /^\..+\.([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\.v\d{3})?\.resume$/i;
 /** `SceneryWalkerMasters/<project id>/<picture signature>.mkv`, see `RenderCheckpointStore.saveVideoBaseMaster`. */
 const BASE_MASTER = /[\\/]SceneryWalkerMasters[\\/][a-f0-9-]{8,80}[\\/]([a-f0-9]{64})\.mkv$/i;
 /** A file written this recently may belong to a render whose record is not on disk yet. */

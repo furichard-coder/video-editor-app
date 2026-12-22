@@ -57,7 +57,6 @@ async function setup() {
   const { commands } = registerIpc(...(args as Parameters<typeof registerIpc>));
   const control = new AgentControl(commands, {
     userDataPath: root,
-    appVersion: "1.2.3",
     execPath: "/opt/100% App/app",
     cliPath: "/opt/it's/cli.js",
   });
@@ -116,6 +115,35 @@ it("refuses an edit based on an older version of the project", async () => {
   expect(store.getProject().excludedMainAssetIds).toEqual([]);
 });
 
+it("does not call reading a file's length an edit", async () => {
+  const { store, sources, videos } = await setup();
+  const imported = (await runCommand("media_import", { paths: videos })) as { addedClipIds: string[] };
+  const { version } = (await runCommand("project_get", {})) as Overview;
+  const before = store.getProject().updatedAt;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await sources.ensureMetadata(imported.addedClipIds[1]);
+  expect(store.getProject().updatedAt).not.toBe(before);
+  await runCommand("clip_remove", { clipId: imported.addedClipIds[0], expectedVersion: version });
+  await expect(
+    runCommand("clip_remove", { clipId: imported.addedClipIds[1], expectedVersion: version }),
+  ).rejects.toThrow(/已經改過/);
+});
+
+it("does not replace an import that is still running", async () => {
+  const { sources, videos } = await setup();
+  let finish!: () => void;
+  const real = sources.importSelected.bind(sources);
+  vi.spyOn(sources, "importSelected").mockImplementationOnce(async (...args) => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return real(...args);
+  });
+  const first = runCommand("media_import", { paths: [videos[0]] });
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  await expect(runCommand("media_import", { paths: [videos[1]] })).rejects.toThrow(/正在匯入/);
+  finish();
+  expect(((await first) as { addedClipIds: string[] }).addedClipIds).toHaveLength(1);
+});
+
 it("saves without overwriting, and never drops an unsaved project", async () => {
   const { root } = await withClips();
   await expect(runCommand("project_new", {})).rejects.toThrow(/還沒存成檔案/);
@@ -162,8 +190,11 @@ it("checks arguments by name, and keeps path commands away from the phone", asyn
   await expect(runCommand("constructor", {})).rejects.toThrow(/沒有「constructor」/);
   await expect(commands.run("PHONE", "project_open", { path: "/x.swproj" })).rejects.toThrow(/手機不能/);
   await expect(commands.run("PHONE", "project_get", {})).resolves.toMatchObject({ clips: [] });
-  for (const [name, spec] of Object.entries(COMMANDS))
+  for (const [name, spec] of Object.entries(COMMANDS)) {
+    // Pausing and cancelling go through the routes that check which render the phone means.
+    if (spec.effect === "JOB" && name !== "render_start") expect(spec).not.toHaveProperty("phone");
     if ("phone" in spec) expect(Object.keys(spec.params), name).not.toContain("path");
+  }
 });
 
 it("answers only local requests that carry the current token and no web origin", async () => {
@@ -203,7 +234,6 @@ it("writes a launcher whose path survives app updates", async () => {
     );
   const windows = new AgentControl(commands, {
     userDataPath: path.join(root, "win"),
-    appVersion: "1",
     execPath: "C:\\100% App\\app.exe",
     cliPath: "C:\\cli.js",
     platform: "win32",

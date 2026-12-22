@@ -4,7 +4,6 @@ import {
   buildRenderItems,
   estimateItemsDurationMs,
   estimateTotalDurationMs,
-  remoteModeWarnings,
   outputBlocker,
   renderFailureMessage,
   resourceProfileFor,
@@ -17,8 +16,8 @@ import {
   defaultTempReserveBytes,
   largestDiskContributors,
   progressLabel,
-  suggestedFileName,
 } from "../../src/renderer/components/concat-render/render-format";
+import { suggestedFileName } from "../../src/shared/render-request";
 import {
   isRegisteredTempPath,
   projectedFreeAfter,
@@ -182,7 +181,7 @@ describe("render-plan", () => {
     expect(withTemp.generatedInputCount).toBe(0);
   });
 
-  it("selects the mode estimate with legacy fallbacks and keeps remote warnings fallback-free", () => {
+  it("selects the mode estimate with legacy fallbacks", () => {
     const mode = (name: string) => ({ warnings: [name] }) as never;
     const legacyModes = { lowMemory: mode("lowMemory"), normal: mode("normal") };
     const legacy = { modeEstimates: legacyModes } as never;
@@ -200,9 +199,6 @@ describe("render-plan", () => {
     expect(selectedModeEstimate(modern, "LOW_DISK").warnings).toEqual(["lowDisk"]);
     expect(selectedModeEstimate(modern, "HIGH_SPEED").warnings).toEqual(["highSpeed"]);
     expect(selectedModeEstimate(modern, "BALANCED").warnings).toEqual(["balanced"]);
-    expect(remoteModeWarnings(legacy, "LOW_DISK")).toBeUndefined();
-    expect(remoteModeWarnings(modern, "BALANCED")).toEqual(["balanced"]);
-    expect(remoteModeWarnings(undefined, "BALANCED")).toBeUndefined();
   });
 
   it("maps cancellation failures to the friendly message", () => {

@@ -3,8 +3,8 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { DUNES_SHUTTER_EFFECT_SHA256 } from "../../shared/domain";
 
-export const DUNES_SHUTTER_FILENAME = "camera-shutter-click-14671.mp3";
-export const DUNES_SHUTTER_LEGACY_PATH =
+const DUNES_SHUTTER_FILENAME = "camera-shutter-click-14671.mp3";
+const DUNES_SHUTTER_LEGACY_PATH =
   "C:\\草漯沙丘地質公園 YT長片\\camera shutter sound\\freesound_community-camera-shutter-click-14671.mp3";
 
 async function isVerifiedShutterFile(filePath: string): Promise<boolean> {

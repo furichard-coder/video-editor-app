@@ -40,7 +40,7 @@ interface FileMenuProps {
   onSave(saveAs: boolean): Promise<boolean>;
 }
 
-export function FileMenu({
+function FileMenu({
   project,
   projectFilePath,
   projectFileBusy,
@@ -112,7 +112,7 @@ interface HistoryControlsProps {
   onRun(direction: "UNDO" | "REDO"): void;
 }
 
-export function HistoryControls({ canUndo, canRedo, busy, onRun }: HistoryControlsProps) {
+function HistoryControls({ canUndo, canRedo, busy, onRun }: HistoryControlsProps) {
   return (
     <div className="history-controls" role="group" aria-label="復原與重做">
       <button
@@ -143,7 +143,7 @@ export function HistoryControls({ canUndo, canRedo, busy, onRun }: HistoryContro
   );
 }
 
-export function SaveStateIndicator({ saveState, savedAt }: { saveState: SaveState; savedAt?: string }) {
+function SaveStateIndicator({ saveState, savedAt }: { saveState: SaveState; savedAt?: string }) {
   const text =
     saveState === "SAVING"
       ? "保存中…"

@@ -236,7 +236,7 @@ export function ConcatTimeline({
       key={clip.key}
       clip={clip}
       asset={assets.get(clip.sourceId)}
-      selected={clip.assetId === selectedAssetId}
+      selected={clip.assetId !== undefined && clip.assetId === selectedAssetId}
       dragging={drag?.assetId === clip.assetId && movable}
       position={position(clip)}
       onPointerDown={movable && clip.assetId ? (event) => startDrag(event, clip.assetId!) : undefined}
@@ -309,6 +309,7 @@ export function ConcatTimeline({
             </div>
             <div className="ctl-track ctl-track--clips" role="group" aria-label="片段">
               {film.intro.map((clip) => clipBlock(clip, false))}
+              {film.startCard && clipBlock(film.startCard, false)}
               {film.main.map((clip) => clipBlock(clip, true))}
               {drag && <i className="ctl-drop" style={{ left: `${(drag.atMs / totalMs) * 100}%` }} />}
             </div>

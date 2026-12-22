@@ -14,8 +14,6 @@ import { MediaInsertionModal } from "../components/MediaInsertionModal";
 import { PlayerSettingsModal } from "../components/PlayerSettingsModal";
 import { RemoteControlModal } from "../components/RemoteControlModal";
 import { VolumeSegmentsModal } from "../components/VolumeSegmentsModal";
-import { WorkspaceDialogs } from "../workspace/WorkspaceHost";
-import type { WorkspaceContext } from "../workspace/types";
 import { CloseConfirmDialog, LeaveProjectDialog } from "./AppDialogs";
 import type { LeaveAction } from "./types";
 import type { UiPreferences } from "./useUiPreferences";
@@ -29,8 +27,6 @@ export interface ModalHostProps {
   renderDefaults: UserPreferences["renderDefaults"] | undefined;
   sortedAssets: SourceAsset[];
   mainClips: RenderClipSelection[];
-  /** Context handed to the registry's dialog entries (see workspace/types.ts). */
-  workspace: WorkspaceContext;
   isCurrent(): boolean;
   setNotice(message: string): void;
   /** Epoch-guarded project replacement (late results of a previous project are dropped). */
@@ -69,7 +65,6 @@ export function ModalHost({
   renderDefaults,
   sortedAssets,
   mainClips,
-  workspace,
   isCurrent,
   setNotice,
   setProject,
@@ -110,7 +105,6 @@ export function ModalHost({
         onProjectUpdated={setProject}
       />
       <ConcatRenderPanel project={project} views={views} mainClips={mainClips} onClosed={refreshRenderDefaults} />
-      <WorkspaceDialogs ctx={workspace} />
       {showPlayerSettings && <PlayerSettingsModal onClose={() => setShowPlayerSettings(false)} />}
       {showRemoteControl && <RemoteControlModal onClose={() => setShowRemoteControl(false)} />}
       {showDisplaySettings && (

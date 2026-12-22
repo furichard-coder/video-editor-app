@@ -112,7 +112,7 @@ function gridProps(viewMode: ViewMode, selectedAssetId: string | undefined, onSe
     onGridDragEnter: noop,
     onGridDragEnd: noop,
     onTrimPreview: vi.fn(),
-    onTrim: vi.fn(),
+    onTrim: vi.fn(async () => true),
   };
 }
 
@@ -225,6 +225,7 @@ describe("SourcesWorkspace", () => {
       clock: new FilmClock(),
       wideLibrary: false,
       onError: vi.fn(),
+      onShowFilm: vi.fn(),
       onSelectedAssetChange: vi.fn(),
       insertionDataByAsset: new Map(),
       outputRangesByAsset: new Map(),
@@ -398,6 +399,107 @@ describe("SourcesWorkspace", () => {
     expect(props.clock.get().playing).toBe(false);
     fireEvent.change(screen.getByRole("slider", { name: "播放進度" }), { target: { value: "31000" } });
     expect(props.onSelectedAssetChange).toHaveBeenLastCalledWith("c");
+  });
+
+  it("starts over with the space bar at the end of the film", () => {
+    installApi();
+    const { props } = renderWorkspace();
+    act(() => props.clock.seek(props.film.totalMs));
+    fireEvent.keyDown(document.body, { key: " " });
+    expect(props.clock.get()).toMatchObject({ timeMs: 0, playing: true });
+    act(() => props.clock.pause());
+  });
+
+  it("plays with the space bar after a button was clicked; a button reached with the keyboard is pressed", () => {
+    installApi();
+    const { props } = renderWorkspace();
+    const button = screen.getByRole("button", { name: "再用一次" });
+    const ring = vi.spyOn(button, "matches").mockReturnValue(false);
+    button.focus();
+    fireEvent.keyDown(button, { key: " " });
+    expect(props.clock.get().playing).toBe(true);
+    act(() => props.clock.pause());
+    button.blur();
+    ring.mockReturnValue(true);
+    button.focus();
+    fireEvent.keyDown(button, { key: " " });
+    expect(props.clock.get().playing).toBe(false);
+  });
+
+  it("puts the start and stop points back when the project refuses them", async () => {
+    const api = installApi();
+    api.setPreviewRange.mockRejectedValue(new Error("裁切範圍必須位於影片內"));
+    const { props } = renderWorkspace();
+    const card = screen.getByLabelText("a.mp4 起點");
+    fireEvent.change(card, { target: { value: "3000" } });
+    fireEvent.pointerUp(card);
+    await waitFor(() => expect(props.onError).toHaveBeenCalledWith("裁切範圍必須位於影片內"));
+    await waitFor(() => expect(card).toHaveValue("2000"));
+    fireEvent.click(screen.getByRole("button", { name: "到這裡結束往前 0.1 秒" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("裁切範圍必須位於影片內");
+    await waitFor(() => expect(screen.getByLabelText("到這裡結束時間")).toHaveValue("0:12.00"));
+  });
+
+  it("does not save a handle that was only touched, and shows the time that was really used", async () => {
+    const api = installApi();
+    renderWorkspace();
+    fireEvent.click(screen.getByRole("button", { name: "剪頭尾" }));
+    fireEvent.pointerUp(screen.getByLabelText("片段起點"));
+    fireEvent.blur(screen.getByLabelText("片段停止點"));
+    expect(api.setPreviewRange).not.toHaveBeenCalled();
+    // The clip already ends later than this start allows: 0.1 s is always left.
+    const start = screen.getByLabelText("從這裡開始時間");
+    fireEvent.change(start, { target: { value: "99" } });
+    fireEvent.keyDown(start, { key: "Enter" });
+    await waitFor(() => expect(start).toHaveValue("0:11.90"));
+  });
+
+  it("offers no tools for footage that is only in the intro", () => {
+    installApi();
+    const onlyIntro = asset("intro");
+    const withIntro = {
+      ...project,
+      sources: [...clips, onlyIntro],
+      introSegments: [{ id: "i1", assetId: "intro", inMs: 0, outMs: 4_000 }],
+    } as unknown as ProjectManifest;
+    renderWorkspace({ project: withIntro, film: buildTimelineOverview(withIntro), selectedAssetId: "intro" });
+    expect(screen.getByText(/這一段只用在片頭/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /從正片移除/ })).not.toBeInTheDocument();
+  });
+
+  it("offers no photo lengths for a video whose length is still being read", () => {
+    installApi();
+    const reading = asset("b", { mediaInfo: undefined, metadataState: "PENDING" });
+    renderWorkspace({ assets: [clips[0], reading, clips[2]], selectedAssetId: "b" });
+    expect(document.querySelector(".clip-bar__seconds")).toBeNull();
+  });
+
+  it("says that the preview is being prepared until it can play", async () => {
+    const api = installApi();
+    const ready = api.ensurePreview.getMockImplementation()!;
+    api.ensurePreview.mockImplementation(async (id, variant) => {
+      if (variant === "VIDEO_PROXY") await new Promise(() => undefined);
+      return ready(id, variant);
+    });
+    renderWorkspace({ assets: [clips[0]], selectedAssetId: "a" });
+    expect(screen.getByText("正在準備預覽…")).toBeInTheDocument();
+    await waitFor(() => expect(api.ensurePreview).toHaveBeenCalledWith("a", "VIDEO_PROXY"));
+  });
+
+  it("shows the start page between the intro and the main film, and plays through it", () => {
+    installApi();
+    const withIntro = {
+      ...project,
+      introSegments: [{ id: "i1", assetId: "a", inMs: 0, outMs: 4_000 }],
+    } as unknown as ProjectManifest;
+    const film = buildTimelineOverview(withIntro, {
+      prependIntro: true,
+      mainStartCard: { line1: "漫步風光", line2: "旅程開始", durationSeconds: 3, transitionStyle: "HARD_CUT" } as never,
+    });
+    const { props } = renderWorkspace({ project: withIntro, film });
+    act(() => props.clock.seek(5_000));
+    expect(screen.getByText("旅程開始")).toBeInTheDocument();
+    expect(props.onSelectedAssetChange).not.toHaveBeenCalled();
   });
 
   it("lets pictures advance the film and stops at the end", async () => {

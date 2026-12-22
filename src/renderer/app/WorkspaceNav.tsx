@@ -11,7 +11,7 @@ interface WorkspaceTab {
   done?(project: ProjectManifest): boolean;
 }
 
-export const WORKSPACE_TABS: readonly WorkspaceTab[] = [
+const WORKSPACE_TABS: readonly WorkspaceTab[] = [
   {
     label: "剪輯",
     icon: Scissors,

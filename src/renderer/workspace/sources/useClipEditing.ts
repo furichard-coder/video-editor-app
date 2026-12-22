@@ -54,6 +54,10 @@ export function useClipEditing({ asset, onShowFrame, onAssetUpdated, onProjectUp
   };
 
   const commitRange = async (next: PreviewRange) => {
+    // Leaving a handle or field also ends up here; an unchanged range would cost the user their redo steps.
+    const stored = rangeOf(asset);
+    if (stored && next.inMs === stored.inMs && next.outMs === stored.outMs) return;
+    setError(undefined);
     try {
       const result = await window.sourceApp.setPreviewRange(asset.id, next);
       onAssetUpdated(result.asset);
@@ -65,6 +69,7 @@ export function useClipEditing({ asset, onShowFrame, onAssetUpdated, onProjectUp
       ].filter(Boolean);
       setNotice(adjustments.length ? `IN／OUT 已更新，並安全裁切或移除 ${adjustments.join("及")}。` : undefined);
     } catch (reason) {
+      setRange(rangeOf(asset));
       setError(userErrorMessage(reason));
     }
   };

@@ -14,7 +14,8 @@ import { buildOverlayStyle } from "../components/subtitle-studio/cue-operations"
 import { DEFAULT_STYLE } from "../components/subtitle-studio/helpers";
 import { useFilm, type FilmClock, type FilmPeek } from "./film-clock";
 import { clipIndexAt, type FilmClip, type OverviewBlock, type TimelineOverviewModel } from "./film-model";
-import { useProxyUrl } from "./media-urls";
+import { FrameAt } from "./FrameAt";
+import { useProxyUrl, useThumbnailUrl } from "./media-urls";
 
 const clampVolume = (percent: number) => Math.max(0, Math.min(1, percent / 100));
 /** Media elements report time in coarse steps; only a clear difference is worth a seek. */
@@ -34,21 +35,50 @@ function start(player: HTMLMediaElement): void {
 interface Layer {
   clip: FilmClip;
   asset?: SourceAsset;
-  element?: HTMLVideoElement | HTMLImageElement;
+  element?: HTMLElement;
   failed?: boolean;
 }
 
 /** One clip's picture. The clip on screen and the next one are both mounted, so the cut does not wait for loading. */
-function ClipLayer({ layer, onError }: { layer: Layer; onError(message: string | undefined): void }) {
+function ClipLayer({
+  layer,
+  current,
+  onError,
+}: {
+  layer: Layer;
+  current: boolean;
+  onError(message: string | undefined): void;
+}) {
   const { url, error } = useProxyUrl(layer.asset);
+  const poster = useThumbnailUrl(url ? undefined : layer.asset);
   layer.failed = Boolean(error) || !layer.asset;
   useEffect(() => {
     onError(error);
   }, [error]);
-  const register = (element: HTMLVideoElement | HTMLImageElement | null) => {
+  const register = (element: HTMLElement | null) => {
     layer.element = element ?? undefined;
   };
-  if (!url || !layer.asset) return null;
+  if (layer.clip.textLines)
+    return (
+      <div ref={register} className="film-layer film-start-card">
+        {layer.clip.textLines.map((line, index) => (
+          <p key={index}>{line}</p>
+        ))}
+      </div>
+    );
+  if (!layer.asset || (!url && !current)) return null;
+  // The first time, making the small copy of a long video takes a while.
+  if (!url)
+    return (
+      <>
+        {poster && <img className="film-layer" src={poster} alt="" />}
+        {!error && (
+          <p className="film-message is-waiting" role="status">
+            正在準備預覽…
+          </p>
+        )}
+      </>
+    );
   return layer.asset.kind === "IMAGE" ? (
     <img ref={register} className="film-layer" src={url} alt={layer.asset.fileName} />
   ) : (
@@ -65,25 +95,10 @@ function ClipLayer({ layer, onError }: { layer: Layer; onError(message: string |
 
 function PeekLayer({ asset, peek }: { asset?: SourceAsset; peek: FilmPeek }) {
   const { url } = useProxyUrl(asset);
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.currentTime = peek.sourceMs / 1000;
-  }, [peek.sourceMs, url]);
-  if (!url || !asset) return null;
-  return asset.kind === "IMAGE" ? (
+  return url && asset?.kind === "IMAGE" ? (
     <img className="film-layer is-peek" src={url} alt={asset.fileName} />
   ) : (
-    <video
-      ref={ref}
-      className="film-layer is-peek"
-      src={url}
-      preload="auto"
-      muted
-      playsInline
-      onLoadedMetadata={(event) => {
-        event.currentTarget.currentTime = peek.sourceMs / 1000;
-      }}
-    />
+    <FrameAt className="film-layer is-peek" url={url} atMs={peek.sourceMs} />
   );
 }
 
@@ -268,7 +283,9 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
       place(player, (track.sourceInMs + timeMs - block.startMs) / 1000, PLAYING_DRIFT_S);
       start(player);
     }
-    if (insertionMusic.current) {
+    if (insertionMusic.current && insertionTrack) {
+      const from = activeInsertion?.bgmSourcePositionMs ?? insertionTrack.sourceInMs;
+      place(insertionMusic.current, (from + timeMs - active.startMs) / 1000, PLAYING_DRIFT_S);
       if (audible) start(insertionMusic.current);
       else insertionMusic.current.pause();
     }
@@ -337,12 +354,13 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
   const current = clips[index];
   const error = !peek && current ? errors[current.key] : undefined;
   return (
-    <div className="film-stage" onClick={() => clock.toggle()}>
+    <div className="film-stage" onClick={() => clock.toggle(film.totalMs)}>
       <div className="film-frame">
         {mounted.map((layer) => (
           <ClipLayer
             key={layer.clip.key}
             layer={layer}
+            current={!peek && layer.clip === clips[index]}
             onError={(message) => setErrors((known) => ({ ...known, [layer.clip.key]: message }))}
           />
         ))}
@@ -372,10 +390,6 @@ export function FilmStage({ project, film, clips, clock }: FilmStageProps) {
           ref={insertionMusic}
           src={`preview-media://bgm/${encodeURIComponent(insertionTrack.id)}`}
           preload="auto"
-          onLoadedMetadata={(event) => {
-            event.currentTarget.currentTime =
-              (activeInsertion!.bgmSourcePositionMs ?? insertionTrack.sourceInMs) / 1000;
-          }}
         />
       )}
     </div>

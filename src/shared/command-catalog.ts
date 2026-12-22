@@ -21,7 +21,8 @@ export interface CommandSpec {
   readonly description: string;
   /** READ changes nothing; EDIT changes the project (one undo step); JOB controls output. */
   readonly effect: "READ" | "EDIT" | "JOB";
-  /** Also offered to a paired phone. Commands that take or return file paths on the computer never are. */
+  /** Also offered to a paired phone. Pausing and cancelling a render have their own routes there, which check that
+   * the phone means the job that is running now. Commands that take or return file paths on the computer never are. */
   readonly phone?: true;
   readonly params: Readonly<Record<string, ParamSpec>>;
 }
@@ -311,21 +312,18 @@ export const COMMANDS = {
     title: "暫停輸出",
     description: "目前這一段做完後暫停。",
     effect: "JOB",
-    phone: true,
     params: {},
   },
   render_resume: {
     title: "繼續輸出",
     description: "從暫停、取消或失敗的地方接著做。",
     effect: "JOB",
-    phone: true,
     params: {},
   },
   render_cancel: {
     title: "取消輸出",
     description: "停止輸出；已完成的部分會保留，可用 render_resume 繼續。",
     effect: "JOB",
-    phone: true,
     params: {},
   },
 } as const satisfies Record<string, CommandSpec>;

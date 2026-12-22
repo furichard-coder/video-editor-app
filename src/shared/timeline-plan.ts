@@ -1,4 +1,4 @@
-import type { ProjectManifest, RenderClipSelection, SourceAsset } from "./domain";
+import type { MainStartCardOptions, ProjectManifest, RenderClipSelection, SourceAsset } from "./domain";
 import { mainRenderSelections } from "./editing-rules";
 
 /** Canonical, deterministic output timeline used by estimates, subtitles and BGM mapping. */
@@ -60,7 +60,7 @@ export function buildTimelinePlan(project: ProjectManifest, options: TimelinePla
 }
 
 /** Same margin the renderer (concat-render.ts buildConcatFilterPlan) adds to the transition. */
-export const TRANSITION_DURATION_MARGIN_MS = 50;
+const TRANSITION_DURATION_MARGIN_MS = 50;
 
 /** The renderer refuses a clip this short as soon as it has a neighbour to cross-fade with. */
 export function isTooShortForTransition(durationMs: number, transitionMs: number): boolean {
@@ -71,7 +71,7 @@ export function isTooShortForTransition(durationMs: number, transitionMs: number
  * Main videos whose length is unknown. They have no retained range, so every plan silently leaves them out;
  * callers must refuse to output instead.
  */
-export function mainVideosWithoutDuration(project: ProjectManifest): SourceAsset[] {
+function mainVideosWithoutDuration(project: ProjectManifest): SourceAsset[] {
   const byId = new Map(project.sources.map((asset) => [asset.id, asset]));
   return project.timelineOrder.flatMap((id) => {
     const asset = byId.get(id);
@@ -79,35 +79,16 @@ export function mainVideosWithoutDuration(project: ProjectManifest): SourceAsset
   });
 }
 
-export interface ClipTooShortForTransition {
-  /** Position in the plan (0-based, after optional Intro clips). */
-  index: number;
-  scope: "MAIN" | "INTRO";
-  assetId: string;
-  durationMs: number;
-}
-
-/**
- * Pure mirror of the render rule: with 2+ clips, every clip must be longer than
- * `transitionMs + 50 ms`, otherwise the render throws before encoding.
- */
-export function findClipsTooShortForTransition(
-  project: ProjectManifest,
+/** Where 「正片即將開始」 is in the finished film, and when the main film starts after it. */
+export function placeMainStartCard(
+  introEndMs: number,
   transitionMs: number,
-  options: Pick<TimelinePlanOptions, "includeIntro"> = {},
-): ClipTooShortForTransition[] {
-  const plan = buildTimelinePlan(project, {
-    includeIntro: options.includeIntro,
-    transitionSeconds: transitionMs / 1000,
-  });
-  if (plan.clips.length < 2) return [];
-  const result: ClipTooShortForTransition[] = [];
-  plan.clips.forEach((clip, index) => {
-    const durationMs = Math.max(0, clip.outMs - clip.inMs);
-    if (isTooShortForTransition(durationMs, transitionMs))
-      result.push({ index, scope: clip.scope, assetId: clip.assetId, durationMs });
-  });
-  return result;
+  card: Pick<MainStartCardOptions, "durationSeconds" | "transitionStyle">,
+): { startMs: number; endMs: number; mainStartMs: number } {
+  const overlapMs = card.transitionStyle === "HARD_CUT" ? 0 : transitionMs;
+  const startMs = Math.max(0, introEndMs - overlapMs);
+  const endMs = startMs + Math.round(card.durationSeconds * 1000);
+  return { startMs, endMs, mainStartMs: Math.max(startMs, endMs - overlapMs) };
 }
 
 /**
@@ -150,7 +131,7 @@ export function buildMainTimelineGroups(
 }
 
 /** "a.mp4"、"b.mp4" 等 5 支 */
-export function assetNameList(names: readonly string[]): string {
+function assetNameList(names: readonly string[]): string {
   const shown = names.slice(0, 3).map((name) => `「${name}」`);
   return names.length > shown.length ? `${shown.join("、")} 等 ${names.length} 支` : shown.join("、");
 }

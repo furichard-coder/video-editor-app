@@ -44,9 +44,11 @@ export class FilmClock {
   pause(): void {
     if (this.state.playing) this.set({ playing: false });
   }
-  toggle(): void {
-    if (this.state.playing) this.pause();
-    else this.play();
+  /** At the end of the film, play starts over. */
+  toggle(filmEndMs: number): void {
+    if (this.state.playing) return this.pause();
+    if (this.state.timeMs >= filmEndMs - 100) this.seek(0);
+    this.play();
   }
   showFrame(peek: FilmPeek): void {
     this.set({ playing: false, peek });

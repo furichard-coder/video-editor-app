@@ -133,6 +133,7 @@ function createHarness(overrides: Record<string, unknown> = {}): Harness {
     onPostSuccessPowerStatus: subscribe("onPostSuccessPowerStatus"),
     confirmAppClose: vi.fn(),
     cancelImport: vi.fn(),
+    ensurePreview: vi.fn(async () => ({ url: "preview-media://cache/x" })),
     ...overrides,
   };
   const api = new Proxy(base, {
@@ -559,5 +560,20 @@ describe("workspace pages", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "保存並繼續" }));
     expect(await screen.findByRole("region", { name: "配樂與混音" })).toBeInTheDocument();
     expect(setWatermarkSettings).toHaveBeenCalledWith(expect.objectContaining({ intervalSeconds: 99 }));
+  });
+
+  it("keeps the notice about a recovered project on screen; ordinary ones go away", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      install(
+        createHarness({ getProjectFileState: vi.fn(async () => ({ recoveryNotice: "已從最近的自動備份復原。" })) }),
+      );
+      render(<App />);
+      expect(await screen.findByText("已從最近的自動備份復原。")).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(9_000));
+      expect(screen.getByText("已從最近的自動備份復原。")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

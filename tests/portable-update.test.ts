@@ -3,7 +3,8 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { PortableUpdateService, verifyPortableManifest } from "../src/main/services/portable-update";
+import { verifyPortableManifest } from "../src/main/services/portable-manifest";
+import { PortableUpdateService } from "../src/main/services/portable-update";
 import { compareVersions } from "../src/main/services/version-number";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");

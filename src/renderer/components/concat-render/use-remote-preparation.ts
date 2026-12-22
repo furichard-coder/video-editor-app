@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { ConcatRenderEstimate, ConcatRenderRequest, OutputSelection } from "../../../shared/domain";
-import { remoteModeWarnings, remoteWarningPrompt } from "./render-plan";
+import { remoteWarningPrompt, selectedModeEstimate } from "./render-plan";
 import type { RenderResourceProfile } from "./render-plan";
 import { userErrorMessage } from "../../user-error";
 import { useConfirm } from "../../ui/ConfirmProvider";
@@ -55,7 +55,7 @@ export function useRemoteRenderPreparation({
       setShowMainStartCard(true);
       return;
     }
-    const warnings = remoteModeWarnings(renderEstimate, resourceProfile);
+    const warnings = renderEstimate && selectedModeEstimate(renderEstimate, resourceProfile).warnings;
     if (
       warnings?.length &&
       !(await confirm({

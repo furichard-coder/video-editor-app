@@ -5,17 +5,16 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   buildConcatFilterGraph,
-  buildWatermarkFilterChain,
   concatInputStartTimesMs,
   ConcatRenderService,
   groupLowMemoryInputs,
   hardwareDecodeIndexes,
   runFfmpegWithProgress,
-  selectBgmTracksForScopes,
   validateAudioProtectionOptions,
   validateBgmScopeSelection,
   validateMainStartCardOptions,
 } from "../src/main/services/concat-render";
+import { selectBgmTracksForScopes } from "../src/shared/bgm-placement";
 import { MediaProbe } from "../src/main/services/media-probe";
 import { runProcess } from "../src/main/services/process-runner";
 import { ProjectStore } from "../src/main/services/project-store";

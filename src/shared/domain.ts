@@ -4,6 +4,8 @@ export const CLIP_PREVIEWER_VERSION = "clip-preview-v3-orientation-planar-safe" 
 export const DEFAULT_IMAGE_DURATION_MS = 5_000 as const;
 export const MIN_IMAGE_DURATION_MS = 3_000 as const;
 export const MAX_IMAGE_DURATION_MS = 7_000 as const;
+/** What the user can pick for a photo. */
+export const IMAGE_DURATION_CHOICES_SECONDS = [3, 4, 5, 6, 7] as const;
 export const PHOTO_INSERTION_EDGE_MARGIN_MS = 750 as const;
 export const DUNES_SHUTTER_EFFECT_ID = "DUNES_CAMERA_SHUTTER_CLICK_14671" as const;
 export const DUNES_SHUTTER_EFFECT_SHA256 = "0AC71ECABF302784F5FFB9483C2939C46B1784AA0D016A322CB6D1A0ECA07B93" as const;
@@ -33,9 +35,9 @@ export const DEFAULT_ZOOM_ENHANCEMENT_PRESET = "BALANCED" as const;
 const DEFAULT_MAIN_START_CARD_DURATION_SEC = 3 as const;
 
 export type SourceKind = "VIDEO" | "IMAGE";
-export type SourcePolicy = "READ_ONLY";
-export type PreviewPolicy = "DERIVED_CACHE_ONLY_NOT_MASTER";
-export type MetadataState = "PENDING" | "READY" | "FAILED";
+type SourcePolicy = "READ_ONLY";
+type PreviewPolicy = "DERIVED_CACHE_ONLY_NOT_MASTER";
+type MetadataState = "PENDING" | "READY" | "FAILED";
 export type SortMode = "MANUAL_ORDER" | "SMART_SEQUENCE" | "FILE_NAME" | "CAPTURE_OR_FILE_TIME" | "ADDED_ORDER";
 export type ViewMode = "GRID" | "LIST";
 export type PreviewVariant = "THUMBNAIL" | "IMAGE_PREVIEW" | "VIDEO_PROXY" | "VIDEO_CLIP_PROXY";
@@ -52,7 +54,7 @@ export type RenderVideoCodec = "H264_NVENC" | "H265_NVENC" | "H265_QSV" | "H265"
 export type AudioProcessingMode =
   "ORIGINAL_STEREO" | "ENHANCED_STEREO" | "VIRTUAL_SURROUND_5_1" | "PRESERVE_MULTICHANNEL";
 export type SurroundAudioCodec = "AAC" | "AC3" | "EAC3";
-export type AudioSpatialPreset = "NATURAL" | "CINEMA" | "WIDE";
+type AudioSpatialPreset = "NATURAL" | "CINEMA" | "WIDE";
 
 export interface AudioProcessingOptions {
   mode: AudioProcessingMode;
@@ -231,26 +233,26 @@ export interface RenderPerformanceProfile {
   recommendedParallelJobs: number;
   recommendationReason: string;
 }
-export type ConcatRenderPhase =
+type ConcatRenderPhase =
   "PREPARING" | "TRANSLATING_SUBTITLES" | "WAITING_FOR_MEMORY" | "PAUSED_DISK_SPACE" | "RENDERING" | "FINALIZING";
 export type PreviewRenderPurpose = "CONCAT" | "INTRO" | "CLIP" | "SHORTS";
-export type IntroAnalysisPhase = "PREPARING" | "ANALYZING" | "RANKING";
+type IntroAnalysisPhase = "PREPARING" | "ANALYZING" | "RANKING";
 export type KnownExternalPlayerId = "SYSTEM_DEFAULT" | "VLC" | "WINDOWS_MEDIA_PLAYER" | "MPC_HC";
 export type ExternalPlayerId = KnownExternalPlayerId | `CUSTOM:${string}`;
 export type ExternalMediaTarget = "PROXY" | "ORIGINAL";
-export type ExternalOpenStatus = "OPENED" | "FALLBACK_SYSTEM_DEFAULT" | "USE_INTERNAL";
-export type AiProviderKind = "OPENAI";
-export type AiCredentialStatus = "SAVED_ENCRYPTED" | "ENVIRONMENT" | "MISSING";
-export type SubtitleCueOrigin = "MANUAL" | "IMPORTED_SRT" | "AI_SPEECH" | "AI_VISUAL";
+type ExternalOpenStatus = "OPENED" | "FALLBACK_SYSTEM_DEFAULT" | "USE_INTERNAL";
+type AiProviderKind = "OPENAI";
+type AiCredentialStatus = "SAVED_ENCRYPTED" | "ENVIRONMENT" | "MISSING";
+type SubtitleCueOrigin = "MANUAL" | "IMPORTED_SRT" | "AI_SPEECH" | "AI_VISUAL";
 export type SubtitleCueReviewStatus = "DRAFT" | "CONFIRMED" | "REJECTED";
 export type SubtitleTimelineScope = "INTRO" | "MAIN";
-export type AiAnalysisPhase =
+type AiAnalysisPhase =
   "PREPARING" | "EXTRACTING_AUDIO" | "TRANSCRIBING" | "SAMPLING_FRAMES" | "MATCHING_STORY" | "SAVING_DRAFTS";
 export type MaterialAnalysisProvider = "CHATGPT" | "GEMINI";
 export type YoutubeBrowser = "CHROME" | "EDGE";
 export type YoutubePrivacyStatus = "unlisted" | "private";
 export type YoutubeHandoffMode = "CHROME_DRAG_DROP" | "OFFICIAL_API";
-export type YoutubeUploadPhase = "AUTHORIZING" | "STARTING" | "UPLOADING" | "FINALIZING";
+type YoutubeUploadPhase = "AUTHORIZING" | "STARTING" | "UPLOADING" | "FINALIZING";
 export type PostSuccessPowerTrigger = "RENDER_SUCCESS" | "YOUTUBE_UPLOAD_SUCCESS";
 export type PostSuccessPowerAction = "SHUTDOWN" | "HIBERNATE" | "SLEEP";
 
@@ -271,7 +273,7 @@ export interface PostSuccessPowerStatus {
   message?: string;
 }
 export type BrowserUploadPlatform = "BILIBILI" | "TIKTOK";
-export type PreviewOutputOrigin = "APP_RENDERED" | "IMPORTED_EXISTING";
+type PreviewOutputOrigin = "APP_RENDERED" | "IMPORTED_EXISTING";
 export type PreviewOutputPurpose = PreviewRenderPurpose | "UNKNOWN";
 export type VoiceInputLanguage = "zh-TW" | "en-US";
 export type SubtitleRenderLanguage = "zh-TW" | "zh-CN" | "en" | "ja" | "ko";
@@ -281,8 +283,8 @@ export type ColorPresetId = "NATURAL" | "WARM_GOLDEN" | "COOL_CLEAR" | "VIVID_TR
 export type WatermarkCorner = "LOWER_LEFT" | "LOWER_RIGHT";
 export type WatermarkTextLayout = "STACKED_TWO_LINES" | "SINGLE_LINE";
 export type ZoomEnhancementPreset = "OFF" | "BALANCED" | "DETAIL" | "DENOISE";
-export type MusicSuggestionPlatform = "YOUTUBE" | "TIKTOK";
-export type MusicSuggestionProvider = "OPENAI_API" | "CODEX_CHATGPT";
+type MusicSuggestionPlatform = "YOUTUBE" | "TIKTOK";
+type MusicSuggestionProvider = "OPENAI_API" | "CODEX_CHATGPT";
 export type PreferenceDirectoryKey =
   | "SOURCE_MEDIA"
   | "SOURCE_FOLDER"
@@ -488,7 +490,7 @@ export interface SubtitleGenerationScope {
 }
 
 /** Shared style profile used by renderer previews and final subtitle burn-in. */
-export interface SubtitleStyleProfile {
+interface SubtitleStyleProfile {
   verticalPositionPercent: number;
   fontSizePx: number;
   textColor: string;
@@ -540,7 +542,7 @@ export interface TranslationSettingsUpdate {
   clearGoogleCloudApiKey?: boolean;
 }
 
-export interface TranslationConnectionTestResult {
+interface TranslationConnectionTestResult {
   ok: boolean;
   message: string;
 }
@@ -703,7 +705,7 @@ export interface InsertionAudioPlanItem {
   fadeMs: number;
 }
 
-export interface InsertionBgmRange {
+interface InsertionBgmRange {
   id: string;
   scope: InsertionAudioScope;
   bgmTrackId: string;
@@ -751,7 +753,7 @@ export interface InsertionAudioPlan {
   warnings: string[];
 }
 
-export interface PhotoSoundEffectConfig {
+interface PhotoSoundEffectConfig {
   id: typeof DUNES_SHUTTER_EFFECT_ID;
   displayName: string;
   sourceProject: string;
@@ -763,7 +765,7 @@ export interface PhotoSoundEffectConfig {
 
 export type PlacementAction = "FRONT" | "END" | "BEFORE" | "AFTER" | "PENDING";
 
-export interface PlacementDecision {
+interface PlacementDecision {
   assetId: string;
   action: PlacementAction;
   anchorAssetId?: string;
@@ -835,7 +837,7 @@ export interface SubtitleCue {
   aiAnalysisVersion?: string;
 }
 
-export interface SubtitleCuePosition {
+interface SubtitleCuePosition {
   xPercent: number;
   yPercent: number;
 }
@@ -851,7 +853,7 @@ export interface AiStoryContext {
   introBaseAssetId?: string;
 }
 
-export type PublishAiProvider = "OPENAI_API" | "CODEX_CHATGPT" | "MANUAL" | "LOCAL_FALLBACK";
+type PublishAiProvider = "OPENAI_API" | "CODEX_CHATGPT" | "MANUAL" | "LOCAL_FALLBACK";
 export interface GeminiPublishReview {
   enabled: boolean;
   status: "REVIEWED" | "NOT_CONFIGURED" | "FAILED";
@@ -877,7 +879,7 @@ export interface PublishTitleCandidate {
   reason: string;
   userEdited?: boolean;
 }
-export interface ThumbnailStyle {
+interface ThumbnailStyle {
   text: string;
   textXPercent: number;
   textYPercent: number;
@@ -950,7 +952,7 @@ export interface ThumbnailRenderRequest {
   format: "jpg" | "png";
   quality?: number;
 }
-export interface ThumbnailRenderResult {
+interface ThumbnailRenderResult {
   candidateId: string;
   outputPath: string;
   /** Opaque token accepted by YouTube upload/retry for this rendered file. */
@@ -1029,7 +1031,7 @@ export interface MaterialSubtitleAnalysisResult {
 }
 
 export type SubtitleVisualDensity = "LOW" | "STANDARD" | "DETAILED";
-export type SubtitleVisualJobStatus = "IDLE" | "RUNNING" | "PAUSED" | "COMPLETED" | "CANCELLED" | "FAILED";
+type SubtitleVisualJobStatus = "IDLE" | "RUNNING" | "PAUSED" | "COMPLETED" | "CANCELLED" | "FAILED";
 export type SubtitleAnalysisMode = "PROJECT_AWARE" | "VIDEO_FIRST";
 export interface SubtitleVisualPreflight {
   videoPath: string;
@@ -1079,9 +1081,9 @@ export type SubtitleAiCheckErrorCode =
   | "VIDEO_NOT_FOUND"
   | "PROVIDER"
   | "UNKNOWN";
-export type SubtitleAiCheckDecision = "KEEP" | "EDIT";
-export type SubtitleAiCheckJobStatus = "IDLE" | "RUNNING" | "PAUSED" | "STOPPED" | "COMPLETED" | "FAILED";
-export interface SubtitleAiCheckOptions {
+type SubtitleAiCheckDecision = "KEEP" | "EDIT";
+type SubtitleAiCheckJobStatus = "IDLE" | "RUNNING" | "PAUSED" | "STOPPED" | "COMPLETED" | "FAILED";
+interface SubtitleAiCheckOptions {
   enabled: boolean;
   interactiveConfirmation: boolean;
   provider: MaterialAnalysisProvider;
@@ -1142,7 +1144,7 @@ export interface SubtitleAiCheckAction {
   editedStartMs?: number;
   editedEndMs?: number;
 }
-export interface SubtitleVisualAnalysisResult {
+interface SubtitleVisualAnalysisResult {
   mode: SubtitleAnalysisMode;
   generatedCount: number;
   workspace?: StandaloneSubtitleWorkspace;
@@ -1168,7 +1170,7 @@ export interface SubtitleVisualCueRegenerateRequest {
   provider: MaterialAnalysisProvider;
   displayLanguage: SubtitleVisualAnalysisOptions["displayLanguage"];
 }
-export interface SubtitleVisualCueRegenerateResult {
+interface SubtitleVisualCueRegenerateResult {
   text: string;
   confidence: number;
   warning?: string;
@@ -1219,7 +1221,7 @@ export interface SubtitleAnalysisVideoSelection {
   modifiedAt?: string;
 }
 
-export interface SubtitleAiDraftSaveResult {
+interface SubtitleAiDraftSaveResult {
   draftPath: string;
   cueCount: number;
   officialExists: boolean;
@@ -1291,7 +1293,7 @@ export interface ImportResult {
   addedAssetIds: string[];
 }
 
-export interface DroppedImportResult {
+interface DroppedImportResult {
   project: ProjectManifest;
   media?: ImportResult;
   musicAddedCount: number;
@@ -1359,6 +1361,8 @@ export interface ProjectFileResult {
 
 export interface ProjectFileState {
   filePath?: string;
+  /** The file could not be reached at startup and the edits made since are only in the app's own copy. */
+  notWrittenBack?: true;
   /** Set only when startup had to recover something; tells the user what is open and where the other copy is. */
   recoveryNotice?: string;
 }
@@ -1552,7 +1556,7 @@ export interface RenderTempLocationStatus extends RenderTempLocationConfig {
   unavailableReason?: "DISABLED" | "FALLBACK_DISABLED" | "BELOW_RESERVE" | "UNWRITABLE";
 }
 
-export interface RenderDiskVolumeRuntimeStatus {
+interface RenderDiskVolumeRuntimeStatus {
   locationId: string;
   path: string;
   volume: string;
@@ -1569,7 +1573,7 @@ export interface RenderDiskVolumeRuntimeStatus {
   unavailableReason?: "OFFLINE_OR_UNREADABLE";
 }
 
-export interface RenderDiskPathUsage {
+interface RenderDiskPathUsage {
   label:
     "SOURCE_LOCAL" | "PROXY_CACHE" | "EXISTING_TEMP" | "INTERMEDIATE" | "AUDIO_TEMP" | "FINAL_OUTPUT" | "CHECKPOINT";
   path: string;
@@ -1637,9 +1641,9 @@ export interface RenderResumeOffer {
   outputVolume?: string;
 }
 
-export type ResumeCompatibilityStatus = "SAME" | "CHANGED" | "UNKNOWN" | "IGNORED";
+type ResumeCompatibilityStatus = "SAME" | "CHANGED" | "UNKNOWN" | "IGNORED";
 
-export interface ResumeCompatibilityDomain {
+interface ResumeCompatibilityDomain {
   status: ResumeCompatibilityStatus;
   oldValue?: string;
   newValue?: string;
@@ -1670,11 +1674,11 @@ export interface RenderCheckpointRemapRequest {
   toRoot: string;
 }
 
-export interface RenderCheckpointRemapResult extends RenderCheckpointRemapRequest {
+interface RenderCheckpointRemapResult extends RenderCheckpointRemapRequest {
   remappedSegmentCount: number;
 }
 
-export type TemporaryArtifactStatus =
+type TemporaryArtifactStatus =
   | "ACTIVE"
   | "RESUME_REQUIRED"
   | "REUSABLE"
@@ -1685,7 +1689,7 @@ export type TemporaryArtifactStatus =
   | "DISPOSABLE"
   | "UNKNOWN";
 
-export type TemporaryArtifactType =
+type TemporaryArtifactType =
   | "COMPLETED_SEGMENT"
   | "INTERMEDIATE"
   | "VIDEO_MASTER"
@@ -1763,7 +1767,7 @@ export interface ResumeStorageVolumeAnalysis {
   osSafetyHealthy: boolean;
 }
 
-export interface ResumeStorageEstimateBreakdown {
+interface ResumeStorageEstimateBreakdown {
   remainingVideoBytes: number;
   remainingAudioBytes: number;
   intermediatePeakBytes: number;
@@ -1784,7 +1788,7 @@ export interface ResumeStorageMoveItem {
   reason: string;
 }
 
-export type ResumeRecoveryState =
+type ResumeRecoveryState =
   | "RESUME_ANALYZING"
   | "MOVE_REQUIRED"
   | "WAITING_FOR_USER_MOVE"
@@ -1938,7 +1942,7 @@ export interface RenderDiskEstimateBreakdown {
   outputVolume: string;
 }
 
-export interface RenderEstimateWorkloadSummary {
+interface RenderEstimateWorkloadSummary {
   visualInputCount: number;
   insertedInputCount: number;
   photoInputCount: number;
@@ -2286,7 +2290,7 @@ export interface AiAccountSaveInput {
   makeActive?: boolean;
 }
 
-export interface AiConnectionTestResult {
+interface AiConnectionTestResult {
   ok: boolean;
   accountId: string;
   providerLabel: string;
@@ -2453,6 +2457,8 @@ export interface AppUpdateStatus {
   message: string;
   /** PREPARED only: the new page can be opened without restarting. */
   withoutRestart?: boolean;
+  /** READY only: the download is a package that can also be unpacked by hand. */
+  completePackage?: boolean;
 }
 
 export interface AppApi {

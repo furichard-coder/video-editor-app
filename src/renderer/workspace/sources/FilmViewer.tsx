@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import type { ProjectManifest } from "../../../shared/domain";
 import { useFilm, type FilmClock } from "../../film/film-clock";
-import { clipIndexAt, type TimelineOverviewModel } from "../../film/film-model";
+import { clipIndexAt, filmClips, type TimelineOverviewModel } from "../../film/film-model";
 import { FilmStage } from "../../film/FilmStage";
 import { formatMinuteSecondInput } from "../../format";
 import { shortcutKey } from "../../film/shortcuts";
@@ -25,7 +25,7 @@ function FilmBar({ film, clock }: { film: TimelineOverviewModel; clock: FilmCloc
   return (
     <div className="film-bar" style={{ "--at": `${Math.min(100, (timeMs / total) * 100)}%` } as React.CSSProperties}>
       <div className="film-bar__clips" aria-hidden="true">
-        {[...film.intro, ...film.main].map((clip) => (
+        {filmClips(film).map((clip) => (
           <i
             key={clip.key}
             style={{
@@ -68,7 +68,7 @@ export function FilmViewer({
   onEnlarge,
   children,
 }: FilmViewerProps) {
-  const clips = useMemo(() => [...film.intro, ...film.main], [film]);
+  const clips = useMemo(() => filmClips(film), [film]);
   const playing = useFilm(clock, (state) => state.playing);
   const index = useFilm(clock, (state) => clipIndexAt(clips, state.timeMs));
   // Listens to the playhead itself, not to the clip it is over: when the film is edited under a resting playhead,
@@ -100,11 +100,11 @@ export function FilmViewer({
     const onKeyDown = (event: KeyboardEvent) => {
       if (shortcutKey(event) !== " ") return;
       event.preventDefault();
-      clock.toggle();
+      clock.toggle(film.totalMs);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clock]);
+  }, [clock, film.totalMs]);
 
   return (
     <section className="sw-viewer" aria-label="預覽">
@@ -136,10 +136,7 @@ export function FilmViewer({
               title={playing ? "暫停（空白鍵）" : "播放整支影片（空白鍵）"}
               aria-label={playing ? "暫停" : "播放"}
               disabled={!clips.length}
-              onClick={() => {
-                if (!playing && clock.get().timeMs >= film.totalMs - 100) clock.seek(0);
-                clock.toggle();
-              }}
+              onClick={() => clock.toggle(film.totalMs)}
             >
               {playing ? <IconPause /> : <IconPlay />}
             </button>

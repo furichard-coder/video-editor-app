@@ -218,7 +218,7 @@ export function sanitizeBgmScopeSelection(value: unknown): BgmScopeSelection {
   };
 }
 
-export function sanitizeMainStartCardOptions(value: unknown): MainStartCardOptions {
+function sanitizeMainStartCardOptions(value: unknown): MainStartCardOptions {
   const fallback = DEFAULT_MAIN_START_CARD_OPTIONS;
   if (!value || typeof value !== "object") return { ...fallback };
   const candidate = value as Partial<MainStartCardOptions>;
@@ -254,14 +254,14 @@ export function sanitizeMainStartCardOptions(value: unknown): MainStartCardOptio
   };
 }
 
-export function sanitizeSubtitleGenerationScope(value: unknown): SubtitleGenerationScope {
+function sanitizeSubtitleGenerationScope(value: unknown): SubtitleGenerationScope {
   if (!value || typeof value !== "object") return { intro: false, main: true };
   const candidate = value as Partial<SubtitleGenerationScope>;
   const scope = { intro: candidate.intro === true, main: candidate.main !== false };
   return scope.intro || scope.main ? scope : { intro: false, main: true };
 }
 
-export function sanitizeSubtitlePreviewStyle(value: unknown): SubtitlePreviewStyle {
+function sanitizeSubtitlePreviewStyle(value: unknown): SubtitlePreviewStyle {
   const fallback: SubtitlePreviewStyle = {
     verticalPositionPercent: 82,
     fontSizePx: 28,

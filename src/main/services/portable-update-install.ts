@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { PortableManifest } from "./portable-update";
+import type { PortableManifest } from "./portable-manifest";
 import { realFs } from "./real-fs";
 
 const runFile = promisify(execFile);
@@ -87,11 +87,7 @@ export interface PortableInstallAdapter {
   smoke(executable: string, isolatedRoot: string): Promise<void>;
 }
 
-export async function extractSignedPortable(
-  archive: string,
-  destination: string,
-  manifest: PortableManifest,
-): Promise<void> {
+async function extractSignedPortable(archive: string, destination: string, manifest: PortableManifest): Promise<void> {
   if (process.platform !== "win32") throw new Error("可攜版安裝僅支援 Windows。");
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot || !path.isAbsolute(systemRoot)) throw new Error("找不到 Windows 系統目錄。");
@@ -158,9 +154,9 @@ export async function hashPortableTree(
 }
 
 const APP_ARCHIVE = path.join("resources", "app.asar");
+const PROGRAM_FILE = /^SceneryWalkerSourceOrganizer-v[\d.]+\.exe$/;
 /** Changes with every release although the program does the same: the version is in its name and properties. */
-const isRuntimeFile = (name: string) =>
-  name !== APP_ARCHIVE && name !== "使用說明.txt" && !/^SceneryWalkerSourceOrganizer-v[\d.]+\.exe$/.test(name);
+const isRuntimeFile = (name: string) => name !== APP_ARCHIVE && name !== "使用說明.txt" && !PROGRAM_FILE.test(name);
 
 /** Everything of an installation except the app itself. The same value means that a new `app.asar` is enough. */
 export const hashRuntime = (directory: string) => hashPortableTree(directory, isRuntimeFile);
@@ -177,9 +173,7 @@ async function assembleVersion(
     recursive: true,
     filter: (source) => source === installed || isRuntimeFile(path.relative(installed, source)),
   });
-  const executable = (await readdir(installed)).find((name) =>
-    /^SceneryWalkerSourceOrganizer-v[\d.]+\.exe$/.test(name),
-  );
+  const executable = (await readdir(installed)).find((name) => PROGRAM_FILE.test(name));
   if (!executable) throw new Error("找不到目前的程式檔，請改用完整套件更新。");
   await copyFile(
     path.join(installed, executable),

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -45,5 +45,32 @@ it("reads every imported video without a card on screen, and names the ones that
   // A failed file is not probed again on every later edit.
   await store.setSourceAudioVolume(50);
   expect(measured).toHaveBeenCalledTimes(3);
+  ingest.stop();
+});
+
+it("reads clips after all when their disk comes back", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "sw-ingest-"));
+  roots.push(root);
+  const store = new ProjectStore(path.join(root, "data"));
+  await store.initialize();
+  const probe = new MediaProbe();
+  vi.spyOn(probe, "probe").mockResolvedValue({ width: 640, height: 360, durationMs: 4_000 });
+  const sources = new SourceService(store, probe);
+  const file = path.join(root, "disk", "one.mp4");
+  await mkdir(path.dirname(file));
+  await writeFile(file, "one");
+  await sources.importSelected([file]);
+  await rename(path.dirname(file), path.join(root, "unplugged"));
+
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const read = vi.spyOn(sources, "ensureMetadata");
+  const ingest = new MetadataIngest(store, sources);
+  ingest.start();
+  await expect(read.mock.results[0].value).rejects.toThrow();
+  await new Promise((resolve) => setImmediate(resolve));
+  await rename(path.join(root, "unplugged"), path.dirname(file));
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(store.getProject().sources[0].metadataState).toBe("READY"));
   ingest.stop();
 });

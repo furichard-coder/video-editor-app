@@ -50,7 +50,7 @@ async function fileAt(filePath: string) {
 }
 
 /** Two files moved together keep their relative position: `E:\\trip\\a` → `F:\\new\\trip\\a` also maps `E:\\trip\\b`. */
-export function mapMovedPath(oldFile: string, newFile: string, otherOldFile: string): string | undefined {
+function mapMovedPath(oldFile: string, newFile: string, otherOldFile: string): string | undefined {
   let oldRoot = path.dirname(oldFile);
   let newRoot = path.dirname(newFile);
   while (

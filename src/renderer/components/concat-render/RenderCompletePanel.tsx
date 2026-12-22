@@ -1,6 +1,6 @@
 import { YoutubeAutoUploadCountdown } from "./YoutubeAutoUploadCountdown";
 import { CompleteFooterActions } from "./CompleteFooterActions";
-import type { ConcatRenderResult, YoutubeHandoffMode } from "../../../shared/domain";
+import type { ConcatRenderResult, YoutubeHandoffMode, UserPreferences } from "../../../shared/domain";
 import { formatBytes, formatDuration, formatRenderClock } from "../../format";
 import { RESOLUTION_LABELS, SUBTITLE_LANGUAGES } from "./constants";
 import type { RenderItem } from "./render-plan";
@@ -20,7 +20,7 @@ export interface RenderCompletePanelProps {
   setYoutubeFullAutoUploadEnabled: Dispatch<SetStateAction<boolean>>;
   setAutoUploadStatus: Dispatch<SetStateAction<"DISABLED" | "ARMED" | "COUNTING" | "CANCELLED" | "OPENED">>;
   setUploadCountdownSeconds: Dispatch<SetStateAction<number | undefined>>;
-  rememberRenderDefaults: (update: any) => void;
+  rememberRenderDefaults: (update: Partial<UserPreferences["renderDefaults"]>) => void;
   outputOpenError: string | undefined;
   platformHandoffNotice: string | undefined;
   setOutputOpenError: Dispatch<SetStateAction<string | undefined>>;

@@ -2,7 +2,6 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
-import { COMMANDS, isCommandName } from "../../shared/command-catalog";
 import type { PreviewVariant } from "../../shared/domain";
 import { parseHttpByteRange } from "./http-byte-range";
 import { redactLocalPaths } from "./render-command-state";
@@ -14,45 +13,71 @@ export interface PhoneBackend {
   /** Runs a command from the shared catalog as the phone. */
   run(name: string, args: unknown): Promise<unknown>;
   /** The preview file of a clip, or undefined while it is still being made. */
-  picture(clipId: string, variant: PhonePicture): Promise<string | undefined>;
+  picture(clipId: string, variant: PhonePicture, signal?: AbortSignal): Promise<string | undefined>;
 }
 
 /** Longest a phone waits for a picture that is still being made before it is told to ask again. */
 const PICTURE_WAIT_MS = 15_000;
-/** Pictures made for the phone at the same time, so scrolling through a long film does not slow down the computer. */
-const PICTURE_JOBS = 2;
+/** How long a picture nobody waits for any more is still worked on; a phone asks again after three seconds. */
+const PICTURE_GRACE_MS = 5_000;
+/** Made for the phone at the same time, so scrolling through a long film does not slow down the computer. */
+const JOB_LIMIT = { video: 1, stills: 2 };
 
 export function createPhoneBackend(deps: {
   run: PhoneBackend["run"];
   find(clipId: string, variant: PhonePicture): Promise<string>;
   make(clipId: string, variant: PhonePicture): Promise<unknown>;
+  /** Stops making it, unless the computer itself is waiting for it too. */
+  cancel(clipId: string, variant: PhonePicture): unknown;
 }): PhoneBackend {
-  const jobs = new Map<string, Promise<unknown>>();
+  interface Job {
+    kind: keyof typeof JOB_LIMIT;
+    result: Promise<unknown>;
+    waiting: number;
+    abandoned?: ReturnType<typeof setTimeout>;
+  }
+  const jobs = new Map<string, Job>();
   return {
     run: deps.run,
-    picture: async (clipId, variant) => {
+    picture: async (clipId, variant, signal) => {
       const ready = await deps.find(clipId, variant).catch(() => undefined);
-      if (ready) return ready;
+      if (ready || signal?.aborted) return ready;
       const key = `${clipId}:${variant}`;
       let job = jobs.get(key);
       if (!job) {
-        if (jobs.size >= PICTURE_JOBS) return undefined;
-        job = deps.make(clipId, variant).finally(() => jobs.delete(key));
-        job.catch(() => undefined);
-        jobs.set(key, job);
+        const kind = variant === "VIDEO_PROXY" ? "video" : "stills";
+        if ([...jobs.values()].filter((other) => other.kind === kind).length >= JOB_LIMIT[kind]) return undefined;
+        const started: Job = {
+          kind,
+          waiting: 0,
+          result: deps.make(clipId, variant).finally(() => {
+            clearTimeout(started.abandoned);
+            if (jobs.get(key) === started) jobs.delete(key);
+          }),
+        };
+        started.result.catch(() => undefined);
+        jobs.set(key, (job = started));
       }
+      const current = job;
+      clearTimeout(current.abandoned);
+      current.waiting += 1;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const patience = new Promise((resolve) => (timer = setTimeout(resolve, PICTURE_WAIT_MS)));
-      await Promise.race([job, patience]).finally(() => clearTimeout(timer));
+      const patience = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, PICTURE_WAIT_MS);
+        signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      await Promise.race([current.result, patience]).catch(() => undefined);
+      clearTimeout(timer);
+      current.waiting -= 1;
+      // A long copy keeps the project from closing, so it must not go on for a phone that went elsewhere.
+      if (!current.waiting && jobs.get(key) === current)
+        current.abandoned = setTimeout(() => {
+          jobs.delete(key);
+          deps.cancel(clipId, variant);
+        }, PICTURE_GRACE_MS);
       return deps.find(clipId, variant).catch(() => undefined);
     },
   };
-}
-
-/** Pausing and cancelling have their own routes, which check that the phone means the job that is running now. */
-export function assertPhoneCommand(name: unknown): asserts name is string {
-  if (typeof name !== "string" || !isCommandName(name)) throw new Error("沒有這個指令。");
-  if (COMMANDS[name].effect === "JOB" && name !== "render_start") throw new Error("請用輸出頁上的按鈕操作。");
 }
 
 /** Folder names on the computer are nobody's business on the phone. */
@@ -84,7 +109,10 @@ export async function servePicture(
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
-  const filePath = await backend.picture(clipId, variant);
+  const gone = new AbortController();
+  response.once("close", () => gone.abort());
+  const filePath = await backend.picture(clipId, variant, gone.signal);
+  if (gone.signal.aborted) return;
   if (!filePath) {
     response.writeHead(202, { "Cache-Control": "no-store", "Retry-After": "3" }).end();
     return;

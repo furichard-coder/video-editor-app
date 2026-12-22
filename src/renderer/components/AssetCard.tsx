@@ -47,7 +47,8 @@ interface AssetCardProps {
   onGridDragEnd(): void;
   /** A trim handle moved: show that moment of the source. */
   onTrimPreview(assetId: string, sourceMs: number): void;
-  onTrim(assetId: string, range: PreviewRange): void;
+  /** Resolves false when the range was refused. */
+  onTrim(assetId: string, range: PreviewRange): Promise<boolean>;
 }
 
 /** "4K" / "1080p" style label; undefined while metadata is not read yet. */
@@ -310,12 +311,14 @@ function AssetCardImpl({
                 durationMs={durationMs}
                 range={trim}
                 label={`${asset.fileName} `}
+                tabIndex={tabbable ? 0 : -1}
                 onChange={(next, changed) => {
                   setTrim(next);
                   onTrimPreview(asset.id, changed === "IN" ? next.inMs : Math.max(next.inMs, next.outMs - 100));
                 }}
                 onCommit={(next) => {
-                  if (next.inMs !== stored.inMs || next.outMs !== stored.outMs) onTrim(asset.id, next);
+                  if (next.inMs !== stored.inMs || next.outMs !== stored.outMs)
+                    void onTrim(asset.id, next).then((saved) => saved || setTrim(stored));
                 }}
               />
             </div>

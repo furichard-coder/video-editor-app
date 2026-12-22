@@ -111,7 +111,7 @@ export interface RenderCheckpointRecord {
   };
 }
 
-export interface RenderCheckpointAttemptTiming {
+interface RenderCheckpointAttemptTiming {
   attemptId: string;
   startedAt: string;
   lastHeartbeatAt: string;
@@ -119,7 +119,7 @@ export interface RenderCheckpointAttemptTiming {
   persistedElapsedMs: number;
 }
 
-export interface RenderCheckpointTiming {
+interface RenderCheckpointTiming {
   /** Finalized attempts only; an active attempt is stored separately. */
   cumulativeElapsedMs: number;
   lastAttemptElapsedMs?: number;

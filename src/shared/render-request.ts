@@ -40,7 +40,7 @@ export function resourceProfileFor(lowMemorySegmented: boolean, highSpeedMode: b
   return lowMemorySegmented ? "LOW_DISK" : highSpeedMode ? "HIGH_SPEED" : "BALANCED";
 }
 
-export function introClipToRenderItem(clip: IntroSuggestion, keyPrefix: string): RenderItem {
+function introClipToRenderItem(clip: IntroSuggestion, keyPrefix: string): RenderItem {
   return {
     key: `${keyPrefix}${clip.id}`,
     assetId: clip.assetId,
@@ -179,18 +179,6 @@ export function selectedModeEstimate(estimate: ConcatRenderEstimate, resourcePro
       : (estimate.modeEstimates.balanced ?? estimate.modeEstimates.normal);
 }
 
-/** Warnings used by the remote-start preflight (no legacy fallback, matching the original behavior). */
-export function remoteModeWarnings(
-  estimate: ConcatRenderEstimate | undefined,
-  resourceProfile: RenderResourceProfile,
-): string[] | undefined {
-  return resourceProfile === "LOW_DISK"
-    ? estimate?.modeEstimates.lowDisk?.warnings
-    : resourceProfile === "HIGH_SPEED"
-      ? estimate?.modeEstimates.highSpeed?.warnings
-      : estimate?.modeEstimates.balanced?.warnings;
-}
-
 export interface RenderRequestSettings {
   outputToken: string | undefined;
   renderItems: readonly RenderItem[];
@@ -250,4 +238,11 @@ export function buildRenderRequest(
     resourceWarningAcknowledged,
     ...(isMain && prependIntro ? { mainStartCard: settings.mainStartCard } : {}),
   };
+}
+
+/** The name a new output gets unless the user picks another one. */
+export function suggestedFileName(purpose: PreviewRenderPurpose, now = new Date()): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}_${two(now.getHours())}${two(now.getMinutes())}`;
+  return `SceneryWalker_${purpose === "INTRO" ? "intro" : purpose === "CLIP" ? "4K_clip" : "preview"}_${stamp}.mp4`;
 }

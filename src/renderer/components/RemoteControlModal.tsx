@@ -26,7 +26,7 @@ export function RemoteControlModal({ onClose }: { onClose(): void }) {
     void window.sourceApp
       .getRemoteControlStatus?.()
       .then(setStatus)
-      .catch((reason) => setError(String(reason)));
+      .catch((reason) => setError(userErrorMessage(reason)));
     const offStatus = window.sourceApp.onRemoteControlStatus?.(setStatus);
     return () => offStatus?.();
   }, []);

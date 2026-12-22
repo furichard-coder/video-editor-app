@@ -4,8 +4,9 @@ import { AssetGrid, type AssetGridProps } from "../../app/AssetGrid";
 import { NO_CARD_INSERTIONS, type AssetInsertionData } from "../../app/selectors";
 import type { AssetOutputRange } from "../../app/types";
 import type { FilmClock } from "../../film/film-clock";
-import { clipIndexAt, filmTimeOf, type TimelineOverviewModel } from "../../film/film-model";
+import { clipIndexAt, filmClips, filmTimeOf, type TimelineOverviewModel } from "../../film/film-model";
 import { activeModal } from "../../modal-focus";
+import { userErrorMessage } from "../../user-error";
 import { ClipBar } from "./ClipBar";
 import { ClipInspector } from "./ClipInspector";
 import { FilmViewer } from "./FilmViewer";
@@ -49,12 +50,15 @@ export interface SourcesWorkspaceProps extends GridPassThrough {
   onOpenMediaInsertion(asset: SourceAsset): void;
   onProjectUpdated(project: ProjectManifest): void;
   onMove(assetId: string, delta: -1 | 1): void;
+  /** Leaves the full-width library so the film is visible. */
+  onShowFilm(): void;
   onError(message: string): void;
 }
 
 /** The film with the selected clip's tools under it, and 更多設定 on demand. */
 function SelectedClip({
   asset,
+  onlyInIntro,
   index,
   assets,
   moreOpen,
@@ -63,6 +67,7 @@ function SelectedClip({
   props,
 }: {
   asset: SourceAsset;
+  onlyInIntro: boolean;
   index: number;
   assets: SourceAsset[];
   moreOpen: boolean;
@@ -88,36 +93,42 @@ function SelectedClip({
         onClipReached={onClipReached}
         onEnlarge={() => props.onOpen(asset)}
       >
-        {/* Remounted per clip so a half-typed time or an open trim bar never carries over to another clip. */}
-        <ClipBar
-          key={asset.id}
-          asset={asset}
-          editing={editing}
-          clock={clock}
-          canMoveUp={index > 0}
-          canMoveDown={index < assets.length - 1}
-          moreOpen={moreOpen}
-          playheadSourceMs={() => {
-            const clips = [...film.intro, ...film.main];
-            const { timeMs, peek } = clock.get();
-            if (peek) return peek.assetId === asset.id ? peek.sourceMs : undefined;
-            const clip = clips[clipIndexAt(clips, timeMs)];
-            return clip?.sourceId === asset.id && film.main.includes(clip)
-              ? clip.sourceInMs + timeMs - clip.startMs
-              : undefined;
-          }}
-          onToggleMore={onToggleMore}
-          onMove={props.onMove}
-          onRemove={props.onRemove}
-          onOpenVolume={props.onOpenVolume}
-          onAssetUpdated={props.onAssetUpdated}
-          onCopied={(project, assetId) => {
-            props.onProjectUpdated(project);
-            props.onSelectedAssetChange(assetId);
-          }}
-        />
+        {onlyInIntro ? (
+          <p className="clip-bar clip-bar__notice" role="status">
+            這一段只用在片頭，請到「片頭」分頁調整。
+          </p>
+        ) : (
+          /* Remounted per clip so a half-typed time or an open trim bar never carries over to another clip. */
+          <ClipBar
+            key={asset.id}
+            asset={asset}
+            editing={editing}
+            clock={clock}
+            canMoveUp={index > 0}
+            canMoveDown={index < assets.length - 1}
+            moreOpen={moreOpen}
+            playheadSourceMs={() => {
+              const clips = filmClips(film);
+              const { timeMs, peek } = clock.get();
+              if (peek) return peek.assetId === asset.id ? peek.sourceMs : undefined;
+              const clip = clips[clipIndexAt(clips, timeMs)];
+              return clip?.sourceId === asset.id && film.main.includes(clip)
+                ? clip.sourceInMs + timeMs - clip.startMs
+                : undefined;
+            }}
+            onToggleMore={onToggleMore}
+            onMove={props.onMove}
+            onRemove={props.onRemove}
+            onOpenVolume={props.onOpenVolume}
+            onAssetUpdated={props.onAssetUpdated}
+            onCopied={(project, assetId) => {
+              props.onProjectUpdated(project);
+              props.onSelectedAssetChange(assetId);
+            }}
+          />
+        )}
       </FilmViewer>
-      {moreOpen && (
+      {moreOpen && !onlyInIntro && (
         <aside id="sw-inspector-pane" className="sw-inspector-pane is-open" aria-label="更多設定">
           <ClipInspector
             asset={asset}
@@ -163,6 +174,10 @@ export function SourcesWorkspace(props: SourcesWorkspaceProps) {
     assets.findIndex((asset) => asset.id === selectedAssetId),
   );
   const selected = assets[selectedIndex];
+  /** The playhead is over an intro clip whose footage is not in the main film, so there is nothing here to edit. */
+  const onlyInIntro =
+    !assets.some((asset) => asset.id === selectedAssetId) &&
+    film.intro.some((clip) => clip.assetId === selectedAssetId);
 
   const subtitleCountByAsset = useMemo(() => {
     const counts = new Map<string, number>();
@@ -185,7 +200,9 @@ export function SourcesWorkspace(props: SourcesWorkspaceProps) {
   const playClip = useCallback(
     (assetId: string) => {
       showClip(assetId);
-      if (latest.current.film.main.some((item) => item.assetId === assetId)) latest.current.clock.play();
+      if (!latest.current.film.main.some((item) => item.assetId === assetId)) return;
+      latest.current.onShowFilm();
+      latest.current.clock.play();
     },
     [showClip],
   );
@@ -193,14 +210,16 @@ export function SourcesWorkspace(props: SourcesWorkspaceProps) {
     if (latest.current.selectedAssetId !== assetId) latest.current.onSelectedAssetChange(assetId);
     latest.current.clock.showFrame({ assetId, sourceMs });
   }, []);
-  const trim = useCallback((assetId: string, range: PreviewRange) => {
-    window.sourceApp.setPreviewRange(assetId, range).then(
-      (result) => {
-        latest.current.onAssetUpdated(result.asset);
-        latest.current.onProjectUpdated(result.project);
-      },
-      (reason: unknown) => latest.current.onError(reason instanceof Error ? reason.message : String(reason)),
-    );
+  const trim = useCallback(async (assetId: string, range: PreviewRange) => {
+    try {
+      const result = await window.sourceApp.setPreviewRange(assetId, range);
+      latest.current.onAssetUpdated(result.asset);
+      latest.current.onProjectUpdated(result.project);
+      return true;
+    } catch (reason) {
+      latest.current.onError(userErrorMessage(reason));
+      return false;
+    }
   }, []);
 
   // The film changed under a resting playhead (trim, reorder, copy, removal): stay with the clip that was edited.
@@ -211,7 +230,7 @@ export function SourcesWorkspace(props: SourcesWorkspaceProps) {
       if (at !== undefined) clock.seek(at);
       return;
     }
-    const clips = [...film.intro, ...film.main];
+    const clips = filmClips(film);
     const reached = clips[clipIndexAt(clips, timeMs)]?.assetId;
     const known = assets.some((asset) => asset.id === selectedAssetId);
     // Nothing was chosen yet: leave the playhead at the start.
@@ -239,7 +258,7 @@ export function SourcesWorkspace(props: SourcesWorkspaceProps) {
             project={props.project}
             assets={assets}
             viewMode={props.viewMode}
-            selectedAssetId={selected?.id}
+            selectedAssetId={onlyInIntro ? undefined : selected?.id}
             externalOpeningId={props.externalOpeningId}
             draggingAssetId={props.draggingAssetId}
             dragTargetAssetId={props.dragTargetAssetId}
@@ -263,6 +282,7 @@ export function SourcesWorkspace(props: SourcesWorkspaceProps) {
       {wideLibrary ? null : selected ? (
         <SelectedClip
           asset={selected}
+          onlyInIntro={onlyInIntro}
           index={selectedIndex}
           assets={assets}
           moreOpen={moreOpen}

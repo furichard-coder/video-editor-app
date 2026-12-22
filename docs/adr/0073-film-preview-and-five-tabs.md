@@ -11,7 +11,8 @@
 
 - 導覽分成五個分頁（剪輯、配樂、字幕、片頭、成品）；`WorkspaceId` 的八個頁面不變，浮水印、發布設定、AI 發布素材是分頁下的第二層。
 - 播放位置放在 React 狀態之外的 `FilmClock`，播放器、時間軸和片段工具共用；每一格只重畫顯示位置的部分。
-- 播放器（`src/renderer/film/`）用現有的低解析度預覽檔疊出整部影片，片段位置取自輸出用的同一個 `buildTimelinePlan`，因此長度和轉場與輸出一致。
+- 播放器（`src/renderer/film/`）用現有的低解析度預覽檔疊出整部影片，片段位置取自輸出用的同一個 `buildTimelinePlan`，因此長度和轉場與輸出一致。輸出設定會加上的「正片即將開始」提示頁、關閉的片頭和配樂範圍也照同一份規則顯示（`placeMainStartCard`、`selectBgmTracksForScopes`）。
+- `workspace/registry.tsx` 只列出頁面；舊的對話框型工作區已移除。
 - 重複使用素材時建立新的 `SourceAsset`（同一個來源檔、不同 id），剪輯內容互相獨立，排序與輸出不必改。
 - 拖曳換順序使用既有的 `moveTimelineAsset`；從檔案總管拖入使用 `webUtils.getPathForFile` 取得路徑，走和選檔相同的匯入流程。
 

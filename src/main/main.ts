@@ -271,7 +271,7 @@ function createWindow(): BrowserWindow {
     void loading
       .then(async () => {
         rememberInstalledVersion(updatesRoot(), app.getVersion(), process.execPath);
-        await removeOldVersions(updatesRoot(), [process.execPath]);
+        await removeOldVersions(updatesRoot(), app.getVersion(), [process.execPath]);
       })
       .catch((error: unknown) => console.error("[update]", error));
   loading.catch((error: unknown) => {
@@ -401,10 +401,10 @@ function createWindow(): BrowserWindow {
                 console.log(`SCREENSHOT_CLICK ${clicked ? "READY" : "NOT_FOUND"} ${clickText}`);
                 await new Promise((resolve) => setTimeout(resolve, 700));
                 const opened = await window.webContents.executeJavaScript(
-                  `Boolean(document.querySelector('.intro-studio-backdrop'))`,
+                  `Boolean(document.querySelector('.intro-page'))`,
                 );
                 console.log(`SCREENSHOT_INTRO ${opened ? "OPEN" : "CLOSED"}`);
-                // Allow the modal's first compositor frame to settle before capture.
+                // Allow the page's first compositor frame to settle before capture.
                 await new Promise((resolve) => setTimeout(resolve, 900));
                 await window.webContents.executeJavaScript(`new Promise((resolve) => {
                   const started = Date.now();
@@ -636,7 +636,7 @@ async function startApplication(): Promise<void> {
     aiSettings,
   );
   await aiStory.initialize();
-  const aiPublishAssets = new AiPublishAssetsService(store, sources, previews, aiStory, aiSettings);
+  const aiPublishAssets = new AiPublishAssetsService(store, previews, aiSettings);
   const musicSuggestions = new MusicSuggestionService(
     store,
     aiSettings,
@@ -711,7 +711,6 @@ async function startApplication(): Promise<void> {
   new MetadataIngest(store, sources).start();
   const agents = new AgentControl(commands, {
     userDataPath: app.getPath("userData"),
-    appVersion: app.getVersion(),
     execPath: process.execPath,
     cliPath: path.join(app.getAppPath(), "dist-electron", "main", "agent", "cli.js"),
   });
@@ -734,7 +733,7 @@ async function startApplication(): Promise<void> {
   if (userPreferences.snapshot().remoteControlRemember)
     await remoteControl
       .setRemember(true)
-      .then(() => remoteControl.start())
+      .then(() => remoteControl.startInBackground())
       .catch((error: unknown) => console.error("[remote-control]", error));
   // Update handlers are registered separately from registerIpc's activity
   // gate; include their real busy state in close, OS shutdown and power checks.

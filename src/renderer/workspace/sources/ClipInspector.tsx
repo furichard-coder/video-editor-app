@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DEFAULT_IMAGE_DURATION_MS, type SourceAsset } from "../../../shared/domain";
+import { DEFAULT_IMAGE_DURATION_MS, IMAGE_DURATION_CHOICES_SECONDS, type SourceAsset } from "../../../shared/domain";
 import { retainedDurationMs } from "../../../shared/editing-rules";
 import type { AssetCardInsertion } from "../../components/AssetCard";
 import { formatBytes, formatDate, formatDuration, formatResolution } from "../../format";
@@ -15,7 +15,7 @@ import {
 } from "../../ui/icons";
 import { GATE_LABELS, type ClipEditing, type GateKey } from "./useClipEditing";
 
-export interface InspectorOutputRange {
+interface InspectorOutputRange {
   startMs: number;
   endMs: number;
   sourceDurationMs?: number;
@@ -287,7 +287,7 @@ export function ClipInspector({
                 value={asset.imageDurationMs ?? DEFAULT_IMAGE_DURATION_MS}
                 onChange={(event) => void editing.changeImageDuration(Number(event.target.value))}
               >
-                {[3, 4, 5, 6, 7].map((seconds) => (
+                {IMAGE_DURATION_CHOICES_SECONDS.map((seconds) => (
                   <option key={seconds} value={seconds * 1000}>
                     {seconds} 秒
                   </option>

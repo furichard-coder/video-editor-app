@@ -526,9 +526,9 @@ export const REMOTE_EDIT_JS = String.raw`(() => {
 
   update();
   remote.onReady = () => load().catch((error) => say(error.message));
-  remote.onProjectChanged = (version) => {
+  remote.onProjectChanged = (updatedAt) => {
     // Our own change is already on screen.
-    if (!busy && !dragging && version !== project?.version) load().catch(() => undefined);
+    if (!busy && !dragging && updatedAt !== project?.updatedAt) load().catch(() => undefined);
   };
   if (remote.ready) remote.onReady();
 })();`;

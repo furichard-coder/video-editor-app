@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import type { SourceAsset, SubtitleTimelineScope } from "../../shared/domain";
-import { WORKSPACE_REGISTRY } from "../workspace/registry";
 import type { WorkspaceId } from "../workspace/types";
 import { useWorkspaceRouter } from "../workspace/useWorkspaceRouter";
 
@@ -50,17 +49,17 @@ export function useProjectViews() {
   };
   /**
    * Switch step. Leaving a page asks its registered guard first (unsaved edits); a refused guard
-   * keeps everything as is. Page entries become `activeWorkspace`; dialog entries open over 01.
+   * keeps everything as is.
    */
   const openWorkspace = async (workspace: WorkspaceId) => {
     if (workspace === activeWorkspace && workspace !== "SOURCES") return;
     const allowed = router.leave();
     if (allowed !== true && !(await allowed)) return;
     closeProjectViews();
-    if (WORKSPACE_REGISTRY[workspace].kind === "page") router.setPage(workspace);
+    router.setPage(workspace);
   };
-  const handleCardOpenMaterialAnalysis = useCallback((item: SourceAsset) => {
-    setMaterialAnalysisScope("MAIN");
+  const openMaterialAnalysis = useCallback((item: SourceAsset, scope: SubtitleTimelineScope = "MAIN") => {
+    setMaterialAnalysisScope(scope);
     setMaterialAnalysisAsset(item);
   }, []);
 
@@ -92,7 +91,6 @@ export function useProjectViews() {
     materialAnalysisAsset,
     setMaterialAnalysisAsset,
     materialAnalysisScope,
-    setMaterialAnalysisScope,
     confirmRemoveAsset,
     setConfirmRemoveAsset,
     lastRemovedMainId,
@@ -108,7 +106,7 @@ export function useProjectViews() {
     closePage: () => router.setPage("SOURCES"),
     closeProjectViews,
     openWorkspace,
-    handleCardOpenMaterialAnalysis,
+    openMaterialAnalysis,
   };
 }
 

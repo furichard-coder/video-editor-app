@@ -24,7 +24,7 @@ import { introSegmentsForOutput } from "./intro-duration";
 
 const MAX_FADE_MS = 1_000;
 const MAX_LOOP_CROSSFADE_MS = 500;
-export const MAX_BGM_CROSSFADE_REPEATS = 32;
+const MAX_BGM_CROSSFADE_REPEATS = 32;
 
 export function defaultInsertionAudioSettings(
   kind: SourceAsset["kind"],

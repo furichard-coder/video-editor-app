@@ -4,7 +4,6 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_AUDIO_PROTECTION_OPTIONS,
-  PHOTO_SOUND_PREVIEW_URL,
   type AiPublishAssets,
   type AppApi,
   type ExternalPlayerSettingsSnapshot,

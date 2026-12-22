@@ -102,14 +102,12 @@
   background: rgba(255, 120, 105, 0.11);
   cursor: pointer;
 }
-.danger-button:hover:not(:disabled),
-.danger-secondary-button:hover:not(:disabled) {
+.danger-button:hover:not(:disabled) {
   color: #fff;
   border-color: var(--danger-color);
   background: rgba(239, 83, 80, 0.22);
 }
-.danger-button:active:not(:disabled),
-.danger-secondary-button:active:not(:disabled) {
+.danger-button:active:not(:disabled) {
   background: rgba(239, 83, 80, 0.32);
 }
 .notice-with-action {
@@ -306,15 +304,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  border-top: 1px solid var(--line);
-  background: #0b1319;
-}
-.modal-actions {
-  padding: var(--space-3) var(--space-5);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
   border-top: 1px solid var(--line);
   background: #0b1319;
 }

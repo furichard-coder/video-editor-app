@@ -28,7 +28,7 @@ scenerywalker render_status
 ## 規則
 
 - 時間一律是毫秒。`clip_*` 的時間是來源影片的時間，字幕與配樂是整支影片的時間。
-- 修改時帶 `expectedVersion`（`project_get` 的 `version`），專案在讀取後被改過就會拒絕。
+- 修改時帶 `expectedVersion`（`project_get` 的 `version`），專案在讀取後被改過就會拒絕。`version` 只在使用者或代理改動內容時改變；背景讀完影片長度不算。
 - 不覆蓋既有檔案，也不會丟掉還沒存檔的專案。
 - 字幕只能提出草稿，由使用者確認後才會用於輸出。
 - 輸出前有提醒時會先拒絕並列出，帶 `acceptWarnings` 才會開始。

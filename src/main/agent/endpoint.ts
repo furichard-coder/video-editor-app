@@ -5,5 +5,4 @@ export const AGENT_ENDPOINT_FILE = "endpoint.json";
 export interface AgentEndpoint {
   url: string;
   token: string;
-  appVersion: string;
 }

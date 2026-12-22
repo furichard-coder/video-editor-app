@@ -309,7 +309,8 @@ export function registerIpc(
     createPhoneBackend({
       run: (name, args) => commands.run("PHONE", name, args),
       find: (clipId, variant) => previews.resolveExisting(clipId, variant),
-      make: (clipId, variant) => handlers.get("preview:ensure")!(undefined as never, clipId, variant),
+      make: async (clipId, variant) => handlers.get("preview:ensure")!(undefined as never, clipId, variant),
+      cancel: (clipId, variant) => handlers.get("preview:cancel")!(undefined as never, clipId, variant),
     }),
   );
   return { sealForUpdate, blockingWorkReason, commands };

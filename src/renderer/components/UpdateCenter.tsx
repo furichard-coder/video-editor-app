@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppUpdateStatus } from "../../shared/domain";
 import { Modal } from "../ui/Modal";
-import { SafeDefaultButton } from "./SafeDefaultButton";
 import { userErrorMessage } from "../user-error";
 
 interface UpdateCenterProps {
@@ -125,7 +124,7 @@ export function UpdateCenter({ version, open, onOpenChange, hideTrigger, onAvail
               >
                 官方發布頁
               </button>
-              {status?.state === "READY" && (
+              {status?.state === "READY" && status.completePackage && (
                 <button
                   className="btn btn--secondary btn--md"
                   type="button"

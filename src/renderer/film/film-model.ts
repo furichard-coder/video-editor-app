@@ -1,5 +1,11 @@
-import type { ProjectManifest, SubtitleCueReviewStatus, UserPreferences } from "../../shared/domain";
-import { buildTimelinePlan } from "../../shared/timeline-plan";
+import { selectBgmTracksForScopes } from "../../shared/bgm-placement";
+import {
+  DEFAULT_MAIN_START_CARD_OPTIONS,
+  type ProjectManifest,
+  type SubtitleCueReviewStatus,
+  type UserPreferences,
+} from "../../shared/domain";
+import { buildTimelinePlan, placeMainStartCard } from "../../shared/timeline-plan";
 
 export interface OverviewBlock {
   key: string;
@@ -18,41 +24,35 @@ export interface FilmClip extends OverviewBlock {
   sourceId: string;
   sourceInMs: number;
   mediaInsertionId?: string;
+  /** Generated page with these lines instead of footage. */
+  textLines?: string[];
 }
 
 export interface TimelineOverviewModel {
   totalMs: number;
+  /** Where the main film starts. */
   introMs: number;
   intro: FilmClip[];
+  /** 「正片即將開始」 between the two, when the output adds it. */
+  startCard?: FilmClip;
   main: FilmClip[];
   bgm: OverviewBlock[];
   cues: OverviewBlock[];
 }
 
-/** The output settings that decide where the music starts. */
-export type OverviewOutputDefaults = Pick<UserPreferences["renderDefaults"], "prependIntro" | "mainBgmScopes">;
+/** Every clip of the finished film in order. */
+export const filmClips = (film: TimelineOverviewModel): FilmClip[] => [
+  ...film.intro,
+  ...(film.startCard ? [film.startCard] : []),
+  ...film.main,
+];
 
-/** Same placement as the renderer's `selectBgmTracksForScopes`: one continuous mix from 0 when both scopes are on. */
-function overviewBgm(
-  project: ProjectManifest,
-  mainOriginMs: number,
-  output: OverviewOutputDefaults | undefined,
-): OverviewBlock[] {
-  const scopes = { intro: true, main: true, ...(output?.mainBgmScopes ?? {}) };
-  const withIntro = output?.prependIntro === true && project.introSegments.length > 0;
-  const intro = withIntro && scopes.intro;
-  if (output && !intro && !scopes.main) return [];
-  const originMs = intro ? 0 : mainOriginMs;
-  const limitMs = intro && !scopes.main ? mainOriginMs : Infinity;
-  return project.bgmTracks.flatMap((track) => {
-    const startMs = originMs + track.timelineInMs;
-    const endMs = Math.min(originMs + track.timelineOutMs, limitMs);
-    return endMs > startMs ? [{ key: track.id, startMs, endMs, label: track.fileName }] : [];
-  });
-}
+/** The output settings that decide what comes before the main film and where the music plays. */
+export type OverviewOutputDefaults = Pick<UserPreferences["renderDefaults"], "prependIntro" | "mainBgmScopes"> &
+  Partial<Pick<UserPreferences["renderDefaults"], "mainStartCard">>;
 
 /**
- * One axis from `buildTimelinePlan` with the intro: 片頭 first, then 正片 (starting at its outputStartMs). MAIN cues live on the
+ * One axis from `buildTimelinePlan`: 片頭 first when the output includes it, then 正片 (starting at its outputStartMs). MAIN cues live on the
  * 正片 clock, INTRO cues on the 片頭 clock; both are shifted onto the shared axis here. BGM follows the output settings.
  */
 export function buildTimelineOverview(
@@ -62,16 +62,26 @@ export function buildTimelineOverview(
   const assets = new Map(project.sources.map((asset) => [asset.id, asset] as const));
   const anchors = new Map((project.mediaInsertions ?? []).map((item) => [item.id, item.anchorVideoAssetId] as const));
   // The same plan the renderer uses (intro + main with the project's transition), so boundaries match the output.
-  const plan = buildTimelinePlan(project, { includeIntro: true, transitionSeconds: project.timelineTransitionSeconds });
+  const plan = buildTimelinePlan(project, {
+    includeIntro: output?.prependIntro !== false,
+    transitionSeconds: project.timelineTransitionSeconds,
+  });
   const firstMain = plan.clips.find((clip) => clip.scope === "MAIN");
   // MAIN cues start at the first main clip; INTRO cues at 0.
-  const mainOriginMs = firstMain?.outputStartMs ?? plan.durationMs;
+  const introEndMs = plan.clips.filter((clip) => clip.scope === "INTRO").at(-1)?.outputEndMs ?? 0;
+  const card = output?.mainStartCard ?? DEFAULT_MAIN_START_CARD_OPTIONS;
+  const cardPlace =
+    output?.prependIntro && introEndMs && firstMain
+      ? placeMainStartCard(introEndMs, plan.transitionMs, card)
+      : undefined;
+  const mainOriginMs = cardPlace?.mainStartMs ?? firstMain?.outputStartMs ?? plan.durationMs;
+  const shiftMs = firstMain ? mainOriginMs - firstMain.outputStartMs : 0;
   const clipBlock = (clip: (typeof plan.clips)[number], index: number): FilmClip => {
     const asset = assets.get(clip.assetId);
     return {
       key: `${clip.scope}-${clip.segmentId ?? clip.mediaInsertionId ?? clip.assetId}-${index}`,
-      startMs: clip.outputStartMs,
-      endMs: clip.outputEndMs,
+      startMs: clip.outputStartMs + (clip.scope === "MAIN" ? shiftMs : 0),
+      endMs: clip.outputEndMs + (clip.scope === "MAIN" ? shiftMs : 0),
       label: asset?.fileName ?? "（找不到素材）",
       assetId: (clip.mediaInsertionId ? anchors.get(clip.mediaInsertionId) : undefined) ?? clip.assetId,
       kind: asset?.kind,
@@ -81,13 +91,35 @@ export function buildTimelineOverview(
     };
   };
   const blocks = plan.clips.map((clip, i) => [clip.scope, clipBlock(clip, i)] as const);
+  const musicScopes = { intro: true, main: true, ...output?.mainBgmScopes };
+  const cues = project.subtitleCues.filter((cue) => introEndMs || cue.timelineScope !== "INTRO");
   return {
-    totalMs: plan.durationMs,
+    totalMs: plan.durationMs + shiftMs,
     introMs: mainOriginMs,
     intro: blocks.filter(([scope]) => scope === "INTRO").map(([, block]) => block),
     main: blocks.filter(([scope]) => scope === "MAIN").map(([, block]) => block),
-    bgm: overviewBgm(project, mainOriginMs, output),
-    cues: project.subtitleCues.map((cue) => {
+    ...(cardPlace && {
+      startCard: {
+        key: "START-CARD",
+        startMs: cardPlace.startMs,
+        endMs: cardPlace.endMs,
+        label: "即將開始提示頁",
+        sourceId: "",
+        sourceInMs: 0,
+        textLines: [card.line1, card.line2],
+      },
+    }),
+    bgm: selectBgmTracksForScopes(
+      project.bgmTracks,
+      { intro: Boolean(introEndMs && output?.prependIntro) && musicScopes.intro, main: musicScopes.main },
+      introEndMs ? { introEndMs: cardPlace?.startMs ?? introEndMs, mainStartMs: mainOriginMs } : undefined,
+    ).map((track) => ({
+      key: track.id,
+      startMs: track.timelineInMs,
+      endMs: track.timelineOutMs,
+      label: track.fileName,
+    })),
+    cues: cues.map((cue) => {
       const offset = cue.timelineScope === "INTRO" ? 0 : mainOriginMs;
       return {
         key: cue.id,

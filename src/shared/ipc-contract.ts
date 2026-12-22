@@ -76,7 +76,7 @@ import type {
 
 type Api<K extends keyof AppApi> = Awaited<ReturnType<Required<AppApi>[K]>>;
 
-export interface IpcInvokeContract {
+interface IpcInvokeContract {
   "ai:models:refresh": { args: [provider: "OPENAI" | "GEMINI", accountId?: string]; result: Api<"refreshAiModels"> };
   "ai:vision:test": {
     args: [provider: "OPENAI" | "GEMINI", accountId?: string, modelId?: string];

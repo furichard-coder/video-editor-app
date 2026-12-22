@@ -13,7 +13,6 @@ const HOST = "127.0.0.1";
 
 export interface AgentControlOptions {
   userDataPath: string;
-  appVersion: string;
   /** Program and script that run the command-line client; a launcher in App Data always points at the current version. */
   execPath: string;
   cliPath: string;
@@ -80,7 +79,7 @@ export class AgentControl {
       });
       const token = randomBytes(32).toString("base64url");
       const { port } = server.address() as AddressInfo;
-      const endpoint: AgentEndpoint = { url: `http://${HOST}:${port}`, token, appVersion: this.options.appVersion };
+      const endpoint: AgentEndpoint = { url: `http://${HOST}:${port}`, token };
       try {
         await writeFileAtomically(path.join(this.directory, AGENT_ENDPOINT_FILE), JSON.stringify(endpoint));
       } catch (error) {

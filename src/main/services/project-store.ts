@@ -786,6 +786,7 @@ export class ProjectStore {
   private activeProjectPath?: string;
   /** The named project file could not be read at startup (usually its drive is unplugged); edits stay in the mirror. */
   private detached?: { filePath: string; baseUpdatedAt: string };
+  private technicalChange?: { updatedAt: string; editVersion: string };
   private lastBackup?: { projectId: string; at: number };
   private startupRecoveryNotice?: string;
   private switchRecoveryPending = false;
@@ -1015,9 +1016,23 @@ export class ProjectStore {
       redoCount: this.redoStack.length,
     };
   }
+  /** The project file the user knows, also while it cannot be reached. */
+  private get namedFilePath(): string | undefined {
+    return this.activeProjectPath ?? this.detached?.filePath;
+  }
+  /**
+   * Changes with every edit, but not when the app only learned something about a file (its length, a new timestamp).
+   * Callers send it back to prove that they have seen the latest edits.
+   */
+  getEditVersion(): string {
+    return this.technicalChange?.updatedAt === this.current.updatedAt
+      ? this.technicalChange.editVersion
+      : this.current.updatedAt;
+  }
   getProjectFileState(): ProjectFileState {
     return {
-      filePath: this.activeProjectPath ?? this.detached?.filePath,
+      filePath: this.namedFilePath,
+      ...(this.detached && this.detached.baseUpdatedAt !== this.current.updatedAt ? { notWrittenBack: true } : {}),
       ...(this.startupRecoveryNotice ? { recoveryNotice: this.startupRecoveryNotice } : {}),
     };
   }
@@ -1031,7 +1046,7 @@ export class ProjectStore {
 
   async saveProject(): Promise<ProjectFileResult> {
     const context = this.getProjectContext();
-    const filePath = this.activeProjectPath ?? this.detached?.filePath;
+    const filePath = this.namedFilePath;
     if (!filePath) throw new Error("此專案尚未命名儲存，請先使用「另存專案」。");
     const project = await this.queueProjectFileOperation(async () => {
       if (!this.isCurrentProjectContext(context)) throw new StaleProjectContextError();
@@ -1075,7 +1090,7 @@ export class ProjectStore {
       await this.assertExternalProjectPath(resolved);
       await assertOutputPathNotProtected(resolved, protectedProjectPaths(this.current));
       // Saving to a different path forks the project: output/resume and subtitle keys must not collide.
-      const namedPath = this.activeProjectPath ?? this.detached?.filePath;
+      const namedPath = this.namedFilePath;
       const fork = namedPath !== undefined && !sameProjectFilePath(namedPath, resolved);
       const next = {
         ...clone(this.current),
@@ -1108,29 +1123,34 @@ export class ProjectStore {
     const project = await this.queueProjectFileOperation(async () => {
       const next = createProject();
       if (!this.activeProjectPath) await this.backupProject(this.current);
-      // An empty session pointer is ignored by initialize(), so a restart will not reopen the old file.
-      await this.writeJsonFilesTogether([
-        { filePath: this.manifestPath, value: next },
-        { filePath: this.sessionPath, value: {} },
-      ]);
-      const previous = this.getProject();
-      this.current = next;
-      this.activeProjectPath = undefined;
-      this.detached = undefined;
-      this.generation += 1;
-      this.clearHistory();
-      this.emitChanged(previous, next, [
-        "SOURCES",
-        "MAIN_TIMELINE",
-        "INTRO_TIMELINE",
-        "BGM",
-        "SUBTITLES",
-        "AI_CONTEXT",
-        "SETTINGS",
-      ]);
-      return this.getProject();
+      return this.replaceProject(next);
     });
     return { project, filePath: undefined };
+  }
+
+  /** Must run inside `queueProjectFileOperation`. Without a file the project only lives in the app until 另存. */
+  private async replaceProject(next: ProjectManifest, filePath?: string): Promise<ProjectManifest> {
+    // An empty session pointer is ignored by initialize(), so a restart will not reopen the old file.
+    await this.writeJsonFilesTogether([
+      { filePath: this.manifestPath, value: next },
+      { filePath: this.sessionPath, value: filePath ? { filePath } : {} },
+    ]);
+    const previous = this.getProject();
+    this.current = next;
+    this.activeProjectPath = filePath;
+    this.detached = undefined;
+    this.generation += 1;
+    this.clearHistory();
+    this.emitChanged(previous, next, [
+      "SOURCES",
+      "MAIN_TIMELINE",
+      "INTRO_TIMELINE",
+      "BGM",
+      "SUBTITLES",
+      "AI_CONTEXT",
+      "SETTINGS",
+    ]);
+    return this.getProject();
   }
 
   /**
@@ -1141,26 +1161,7 @@ export class ProjectStore {
     const project = await this.queueProjectFileOperation(async () => {
       const { project: opened } = await this.readProjectFile(path.resolve(filePath), true);
       await this.backupProject(this.current);
-      await this.writeJsonFilesTogether([
-        { filePath: this.manifestPath, value: opened },
-        { filePath: this.sessionPath, value: {} },
-      ]);
-      const previous = this.getProject();
-      this.current = opened;
-      this.activeProjectPath = undefined;
-      this.detached = undefined;
-      this.generation += 1;
-      this.clearHistory();
-      this.emitChanged(previous, opened, [
-        "SOURCES",
-        "MAIN_TIMELINE",
-        "INTRO_TIMELINE",
-        "BGM",
-        "SUBTITLES",
-        "AI_CONTEXT",
-        "SETTINGS",
-      ]);
-      return this.getProject();
+      return this.replaceProject(opened);
     });
     return { project, filePath: undefined };
   }
@@ -1173,26 +1174,7 @@ export class ProjectStore {
       const opened = read.project;
       backupPath = read.backupPath;
       if (!this.activeProjectPath) await this.backupProject(this.current);
-      await this.writeJsonFilesTogether([
-        { filePath: this.manifestPath, value: opened },
-        { filePath: this.sessionPath, value: { filePath: resolved } },
-      ]);
-      const previous = this.getProject();
-      this.current = opened;
-      this.activeProjectPath = resolved;
-      this.detached = undefined;
-      this.generation += 1;
-      this.clearHistory();
-      this.emitChanged(previous, opened, [
-        "SOURCES",
-        "MAIN_TIMELINE",
-        "INTRO_TIMELINE",
-        "BGM",
-        "SUBTITLES",
-        "AI_CONTEXT",
-        "SETTINGS",
-      ]);
-      return this.getProject();
+      return this.replaceProject(opened, resolved);
     });
     return {
       project,
@@ -1329,6 +1311,7 @@ export class ProjectStore {
       context,
       undefined,
       patchSnapshot,
+      true,
     );
     return patched;
   }
@@ -1572,7 +1555,13 @@ export class ProjectStore {
       )
         throw new Error("裁切範圍必須位於影片內，且至少保留 0.1 秒。");
       const previewRange = { inMs: normalizedIn, outMs: normalizedOut };
-      const clipped = clipVolumeSegments(asset.volumeSegments ?? [], previewRange);
+      // One volume for the whole clip stays that way when the clip gets longer or shorter.
+      const [volume, ...others] = asset.volumeSegments ?? [];
+      const previousRange = asset.previewRange ?? { inMs: 0, outMs: durationMs };
+      const clipped =
+        volume && !others.length && volume.startMs <= previousRange.inMs && volume.endMs >= previousRange.outMs
+          ? { segments: [{ ...volume, startMs: normalizedIn, endMs: normalizedOut }], adjustedCount: 0 }
+          : clipVolumeSegments(asset.volumeSegments ?? [], previewRange);
       const clippedExclusions = clipMainExclusionRanges(asset.mainExclusionRanges ?? [], previewRange);
       const clippedZooms = clipZoomSegments(asset.zoomSegments ?? [], previewRange);
       const updated = {
@@ -2500,7 +2489,7 @@ export class ProjectStore {
       updatedAt: next.updatedAt,
       changedSections: sections,
       project: clone(next),
-      filePath: this.activeProjectPath ?? this.detached?.filePath,
+      filePath: this.namedFilePath,
     };
     // The file and in-memory state are already committed. A subscriber must not
     // turn a successful edit into an error or prevent remaining listeners from updating.
@@ -2564,6 +2553,7 @@ export class ProjectStore {
     context?: ProjectContext,
     signal?: AbortSignal,
     rebaseHistory?: (snapshot: ProjectManifest) => unknown,
+    technical = false,
   ): Promise<ProjectManifest> {
     let result!: ProjectManifest;
     const operation = this.writeChain.then(async () => {
@@ -2588,6 +2578,7 @@ export class ProjectStore {
       }
       next.updatedAt = new Date().toISOString();
       await this.persistProject(next);
+      if (technical) this.technicalChange = { updatedAt: next.updatedAt, editVersion: this.getEditVersion() };
       if (recordHistory) {
         this.undoStack.push(previous);
         if (this.undoStack.length > this.historyLimit) this.undoStack.shift();

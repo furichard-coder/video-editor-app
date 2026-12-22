@@ -183,8 +183,12 @@ describe("opening the newest version from the old shortcut", () => {
     rememberInstalledVersion(root, "0.89.0", newer);
     expect(takeNewerVersion(root, "0.89.0")).toBeUndefined();
     expect(takeNewerVersion(root, "0.88.0")).toBe(newer);
+    // Opening the shortcut twice in a row is no failure of the new version.
+    expect(takeNewerVersion(root, "0.88.0")).toBe(newer);
     // It never opened: this version runs itself instead of trying forever.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
     expect(takeNewerVersion(root, "0.88.0")).toBeUndefined();
+    vi.restoreAllMocks();
     rememberInstalledVersion(root, "0.89.0", newer);
     expect(takeNewerVersion(root, "0.88.0")).toBe(newer);
   });
@@ -202,7 +206,20 @@ describe("opening the newest version from the old shortcut", () => {
     await mkdir(path.join(root, "versions", "mine"));
     for (const [index, file] of programs.entries())
       await utimes(path.dirname(path.dirname(file)), index + 1, index + 1);
-    await removeOldVersions(root, [programs[1]]);
+    await removeOldVersions(root, "0.89.0", [programs[1]]);
     expect((await readdir(path.join(root, "versions"))).sort()).toEqual(["mine", "version-2", "version-4"]);
+  });
+
+  it("deletes downloads that are installed already, and nothing else", async () => {
+    const id = "0123456789ab";
+    const kept = [`SceneryWalker-v0.90.0-${id}.zip`, "SceneryWalker-v0.88.0-mine.zip", "current.json"];
+    const used = [
+      `SceneryWalker-v0.88.0-${id}.zip`,
+      `SceneryWalker-v0.89.0-${id}.app`,
+      `SceneryWalker-v0.89.0-${id}.app.${crypto.randomUUID()}.partial`,
+    ];
+    await Promise.all([...kept, ...used].map((name) => writeFile(path.join(root, name), "")));
+    await removeOldVersions(root, "0.89.0", []);
+    expect((await readdir(root)).sort()).toEqual([...kept].sort());
   });
 });

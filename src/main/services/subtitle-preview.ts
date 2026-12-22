@@ -8,7 +8,7 @@ import { ConcatRenderService } from "./concat-render";
 import { introSegmentsForOutput } from "../../shared/intro-duration";
 import { buildTimelinePlan } from "../../shared/timeline-plan";
 
-export const SUBTITLE_INTRO_PREVIEWER_VERSION = "subtitle-intro-480p-v2";
+const SUBTITLE_INTRO_PREVIEWER_VERSION = "subtitle-intro-480p-v2";
 
 interface PreviewMarker {
   cacheKey: string;

@@ -4,7 +4,7 @@ import path from "node:path";
 import type { BgmImportResult, ProjectManifest, SubtitleCue, UserPreferences } from "../../shared/domain";
 import type { IpcArgs, IpcChannel, IpcResult } from "../../shared/ipc-contract";
 import { isLocalAbsolutePath } from "../../shared/local-path";
-import { selectedModeEstimate } from "../../shared/render-request";
+import { selectedModeEstimate, suggestedFileName } from "../../shared/render-request";
 import { projectScopeNeedsReview } from "../../shared/subtitle-review-state";
 import { projectSubtitleSnapshotToken } from "../../shared/subtitle-snapshot-token";
 import { buildTimelinePlan } from "../../shared/timeline-plan";
@@ -16,7 +16,7 @@ import type { CommandHandlers } from "./command-registry";
 import { planRender, type RenderChoices } from "./render-plan";
 
 export interface AppCommandDeps {
-  store: Pick<ProjectStore, "getProject" | "getProjectFileState" | "getHistoryState" | "getAsset">;
+  store: Pick<ProjectStore, "getProject" | "getEditVersion" | "getProjectFileState" | "getHistoryState" | "getAsset">;
   preferences: () => UserPreferences;
   renderCommands: Pick<
     RenderCommandState,
@@ -33,7 +33,7 @@ function localPath(value: string): string {
 }
 
 /** What an agent or phone needs to plan an edit, without the full project file. */
-export function describeProject(project: ProjectManifest) {
+function describeProject(project: ProjectManifest) {
   const plan = buildTimelinePlan(project);
   const startOf = new Map<string, number>();
   for (const piece of plan.clips)
@@ -66,7 +66,7 @@ export function describeProject(project: ProjectManifest) {
   const excluded = new Set(project.excludedMainAssetIds);
   return {
     name: project.name,
-    version: project.updatedAt,
+    updatedAt: project.updatedAt,
     outputDurationMs: plan.durationMs,
     transitionSeconds: project.timelineTransitionSeconds,
     clips: project.timelineOrder.filter((id) => !excluded.has(id)).map(describe),
@@ -96,11 +96,17 @@ export function createAppCommands(deps: AppCommandDeps): CommandHandlers {
 
   const overview = () => {
     const { canUndo, canRedo } = store.getHistoryState();
-    return { ...describeProject(store.getProject()), filePath: store.getProjectFileState().filePath, canUndo, canRedo };
+    return {
+      ...describeProject(store.getProject()),
+      version: store.getEditVersion(),
+      filePath: store.getProjectFileState().filePath,
+      canUndo,
+      canRedo,
+    };
   };
   /** Runs one edit and answers with the project as it is now, so the caller never has to guess the result. */
   const edit = async (args: { expectedVersion?: string }, run: () => Promise<unknown>) => {
-    if (args.expectedVersion !== undefined && args.expectedVersion !== store.getProject().updatedAt)
+    if (args.expectedVersion !== undefined && args.expectedVersion !== store.getEditVersion())
       throw new Error("專案剛才在別處已經改過，這次沒有執行。請先看最新的內容（project_get）再決定。");
     await run();
     return overview();
@@ -113,16 +119,18 @@ export function createAppCommands(deps: AppCommandDeps): CommandHandlers {
     return { addedClipId, project };
   };
   const assertNothingUnsaved = () => {
-    if (!store.getProjectFileState().filePath && hasUnsavedUserEdits(store.getProject()))
+    const { filePath, notWrittenBack } = store.getProjectFileState();
+    if (notWrittenBack)
+      throw new Error(
+        "專案檔目前還沒有這些修改（檔案的磁碟曾經離線），請先讓使用者接回磁碟並儲存，或用 project_save_as。",
+      );
+    if (!filePath && hasUnsavedUserEdits(store.getProject()))
       throw new Error("目前的專案有內容但還沒存成檔案，請先用 project_save_as。");
   };
 
   const checkRender = async (choices: RenderChoices) => {
     const plan = planRender(store.getProject(), deps.preferences(), choices);
-    const output = await invoke(
-      "concat:prepare-output",
-      `SceneryWalker_${plan.settings.isMain ? "preview" : "intro"}_${fileStamp(new Date())}.mp4`,
-    );
+    const output = await invoke("concat:prepare-output", suggestedFileName(plan.settings.isMain ? "CONCAT" : "INTRO"));
     const estimate = await invoke("concat:estimate", plan.estimateRequest(output.token));
     const mode = selectedModeEstimate(estimate, plan.settings.resourceProfile);
     return {
@@ -281,9 +289,4 @@ export function createAppCommands(deps: AppCommandDeps): CommandHandlers {
       return renderCommands.snapshot();
     },
   };
-}
-
-function fileStamp(now: Date): string {
-  const two = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}_${two(now.getHours())}${two(now.getMinutes())}`;
 }

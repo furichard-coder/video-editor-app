@@ -14,15 +14,13 @@ import { applyGeneratedDraft, type PublishGeneratedDraft, type PublishGeneration
 import { OpenAiProvider } from "./openai-provider";
 import { CodexCliStoryProvider } from "./codex-cli-provider";
 import path from "node:path";
-import { AiStoryAnalysisService } from "./ai-story-analysis";
 import { AiSettingsStore } from "./ai-settings";
 import { ProjectStore } from "./project-store";
-import { SourceService } from "./source-service";
 import { PreviewCache } from "./preview-cache";
 import { renderThumbnail } from "./thumbnail-render";
 import { GeminiPublishReviewProvider } from "./gemini-publish-review";
 
-export const PUBLISH_ANALYZER_VERSION = "publish-assets-v3-chatgpt-primary-gemini-review";
+const PUBLISH_ANALYZER_VERSION = "publish-assets-v3-chatgpt-primary-gemini-review";
 
 function clipLabel(fileName: string, index: number): string {
   const stem = fileName
@@ -90,9 +88,7 @@ export function selectPublishVisualCandidates(
 export class AiPublishAssetsService {
   constructor(
     private readonly store: ProjectStore,
-    private readonly sources: SourceService,
     private readonly previews: PreviewCache,
-    private readonly aiStory: AiStoryAnalysisService,
     private readonly aiSettings: AiSettingsStore,
     private readonly openAi = new OpenAiProvider(),
     private readonly codex = new CodexCliStoryProvider(path.join(previews.cacheRoot, "codex-publish")),

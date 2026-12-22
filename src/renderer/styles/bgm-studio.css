@@ -39,9 +39,6 @@
 .volume-grid {
   grid-template-columns: 1fr 1fr 140px 60px;
 }
-.subtitle-grid {
-  grid-template-columns: 125px 125px minmax(250px, 1fr) 60px;
-}
 .editable-rows {
   display: grid;
   gap: var(--space-2);
@@ -101,8 +98,7 @@
   margin: var(--space-2) 0 0;
 }
 .placement-backdrop,
-.volume-backdrop,
-.studio-backdrop {
+.volume-backdrop {
   z-index: 140;
 }
 .placement-modal {
@@ -210,10 +206,6 @@
   color: var(--warning);
   background: var(--warning-bg);
   cursor: pointer;
-}
-.bgm-modal,
-.subtitle-modal {
-  width: min(1180px, 97vw);
 }
 .studio-summary p {
   flex: 1;

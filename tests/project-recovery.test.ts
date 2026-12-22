@@ -73,7 +73,9 @@ describe("project file on a drive that is not connected at startup", () => {
       filePath: project.file,
       recoveryNotice: expect.stringContaining("找不到專案檔"),
     });
+    expect(offline.getProjectFileState().notWrittenBack).toBeUndefined();
     await offline.setSourceAudioVolume(77);
+    expect(offline.getProjectFileState().notWrittenBack).toBe(true);
     await expect(offline.saveProject()).rejects.toThrow(/接上硬碟/);
 
     // A second offline start must not move the shared revision.
@@ -97,6 +99,7 @@ describe("project file on a drive that is not connected at startup", () => {
     await offline.setSourceAudioVolume(61);
     await project.plugIn();
     await offline.saveProject();
+    expect(offline.getProjectFileState().notWrittenBack).toBeUndefined();
     expect((await project.readFileProject()).sourceAudioVolumePercent).toBe(61);
     await offline.setSourceAudioVolume(62);
     expect((await project.readFileProject()).sourceAudioVolumePercent).toBe(62);

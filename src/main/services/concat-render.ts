@@ -3,11 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  findClipsTooShortForTransition,
-  missingDurationMessage,
-  tooShortClipMessage,
-} from "../../shared/timeline-plan";
+import { isTooShortForTransition, missingDurationMessage, tooShortClipMessage } from "../../shared/timeline-plan";
 import type {
   AudioProtectionOptions,
   BgmScopeSelection,
@@ -63,6 +59,7 @@ import { finalizePartialOutput } from "./atomic-output";
 import { fileVersion, sameFileVersion, type FileVersion } from "./file-version";
 import { assertOutputPathNotProtected, protectedProjectPaths } from "./protected-output-path";
 import { imageDurationMs, mainRenderSelections } from "../../shared/editing-rules";
+import { selectBgmTracksForScopes } from "../../shared/bgm-placement";
 import { introSegmentsForOutput } from "../../shared/intro-duration";
 import {
   buildSubtitleAss,
@@ -217,15 +214,15 @@ export interface WatermarkRenderResources {
 const TRANSITIONS = new Set<TransitionDurationSec>([0.3, 0.5, 0.7]);
 const RESOLUTION_NAMES = new Set<PreviewResolution>(OUTPUT_RESOLUTIONS);
 const MAIN_START_TRANSITIONS = new Set(["DISSOLVE", "FADE_BLACK", "HARD_CUT"] as const);
-export const LOW_MEMORY_MAX_FILTER_INPUTS = 6;
+const LOW_MEMORY_MAX_FILTER_INPUTS = 6;
 /** Silent-clip gaps shorter than this are left silent instead of starting the music for a blip. */
-export const AUTO_DUB_MINIMUM_GAP_MS = 1_000;
+const AUTO_DUB_MINIMUM_GAP_MS = 1_000;
 /** Checkpoint label for reduction-stage audio; validated against the probed codec on resume. */
-export const INTERMEDIATE_AUDIO_FORMAT = "FLAC 48 kHz stereo";
+const INTERMEDIATE_AUDIO_FORMAT = "FLAC 48 kHz stereo";
 /** Single-pass segments aim at about one minute of output each (1800 frames at 29.97 fps). */
-export const SINGLE_PASS_TARGET_SEGMENT_FRAMES = 1_800;
+const SINGLE_PASS_TARGET_SEGMENT_FRAMES = 1_800;
 /** Checkpoint level of single-pass segments, far from the intermediate tree's levels (1, 2, 3...). */
-export const SINGLE_PASS_SEGMENT_LEVEL = 100;
+const SINGLE_PASS_SEGMENT_LEVEL = 100;
 /** Part of every single-pass segment key: raise it when the rendered picture or sound changes. */
 const SINGLE_PASS_PIPELINE_VERSION = 1;
 
@@ -292,35 +289,6 @@ export function concatInputStartTimesMs(inputs: ConcatInput[], transitionSeconds
     accumulatedMs += inputs[index].durationMs - overlapMs;
   }
   return starts;
-}
-
-export function selectBgmTracksForScopes(
-  tracks: BgmTrack[],
-  scopes: BgmScopeSelection,
-  boundaries?: { introEndMs: number; mainStartMs: number },
-): BgmRenderInput[] {
-  if (!scopes.intro && !scopes.main) return [];
-  if (!boundaries || (scopes.intro && scopes.main)) return tracks.map((track) => ({ ...track }));
-  if (scopes.main) {
-    return tracks.map((track) => ({
-      ...track,
-      timelineInMs: track.timelineInMs + boundaries.mainStartMs,
-      timelineOutMs: track.timelineOutMs + boundaries.mainStartMs,
-    }));
-  }
-  return tracks.flatMap((track) => {
-    const timelineOutMs = Math.min(track.timelineOutMs, boundaries.introEndMs);
-    if (track.timelineInMs >= boundaries.introEndMs || timelineOutMs <= track.timelineInMs) return [];
-    const durationMs = timelineOutMs - track.timelineInMs;
-    return [
-      {
-        ...track,
-        timelineOutMs,
-        sourceOutMs: Math.min(track.sourceOutMs, track.sourceInMs + durationMs),
-        fadeOutMs: Math.min(durationMs, Math.max(track.fadeOutMs, 1_500)),
-      },
-    ];
-  });
 }
 
 export function validateMainStartCardOptions(raw: MainStartCardOptions): MainStartCardOptions {
@@ -836,7 +804,7 @@ function segmentCuttable(input: ConcatInput): boolean {
  * Hard cuts join clips by frame count, which the planner cannot predict, so they keep the tree render. So does a
  * run of clips too short to cut inside: one FFmpeg process would have to open far more of them than planned for.
  */
-export function segmentedSinglePassEligible(
+function segmentedSinglePassEligible(
   inputs: ConcatInput[],
   transitionSeconds: TransitionDurationSec,
   maxClipsPerSegment: number,
@@ -879,6 +847,31 @@ export function segmentRenderInputs(
   });
 }
 
+/** How many of the next jobs, taken in order, fit in what is left of the TEMP budget. */
+function affordableWaveSize(jobBytes: readonly number[], budgetBytes: number): number {
+  let total = 0;
+  const tooMany = jobBytes.findIndex((bytes) => (total += bytes) > budgetBytes);
+  return tooMany < 0 ? jobBytes.length : tooMany;
+}
+
+const PEAK_RESOURCES = [
+  "cpuUsagePercent",
+  "gpuUsagePercent",
+  "gpuEncodeUsagePercent",
+  "gpuDecodeUsagePercent",
+  "gpuComputeUsagePercent",
+  "ffmpegPrivateBytes",
+] as const;
+
+/** The latest sample, with the highest load seen so far in place of the current one. */
+function peakSystemResources(
+  peak: SystemResourceSnapshot | undefined,
+  sample: SystemResourceSnapshot,
+): SystemResourceSnapshot {
+  const highest = PEAK_RESOURCES.map((key) => [key, Math.max(peak?.[key] ?? 0, sample[key] ?? 0)]);
+  return { ...sample, ...Object.fromEntries(highest) };
+}
+
 /**
  * Picture graph of one segment. `overlays` (subtitles, watermark) run on the
  * global timeline: timestamps are rebuilt from the global frame index first.
@@ -912,7 +905,7 @@ export function buildSegmentFilterGraph(
 }
 
 /** Inputs of the timeline audio pass: video streams are skipped and silent/photo clips open no file. */
-export function buildAudioPassInputArguments(inputs: ConcatInput[], photoSoundPath: string | undefined): string[] {
+function buildAudioPassInputArguments(inputs: ConcatInput[], photoSoundPath: string | undefined): string[] {
   return [
     ...inputs.flatMap((input) =>
       input.isImage || !input.hasAudio
@@ -931,7 +924,7 @@ export function buildAudioPassInputArguments(inputs: ConcatInput[], photoSoundPa
   ];
 }
 
-export function concatListFileContent(paths: string[]): string {
+function concatListFileContent(paths: string[]): string {
   return paths.map((item) => `file '${item.replaceAll("'", "'\\''")}'\n`).join("");
 }
 
@@ -1172,7 +1165,7 @@ export function buildVideoCodecArgs(videoCodec: RenderVideoCodec): string[] {
   throw new Error("影片編碼格式無效。只支援 NVIDIA NVENC、Intel QSV 或 CPU H.265／H.264。");
 }
 
-export function buildIntermediateVideoCodecArgs(
+function buildIntermediateVideoCodecArgs(
   videoCodec: RenderVideoCodec,
   resolution: PreviewResolution = "1080P",
   resourceProfile: RenderResourceProfile = "BALANCED",
@@ -1383,7 +1376,7 @@ function legacyInputCheckpointKey(input: ConcatInput, index: number): string {
   });
 }
 
-export function legacyLevelOneIdsForProject(
+function legacyLevelOneIdsForProject(
   project: ProjectManifest,
   request: ConcatRenderRequest,
   maximumInputs: number,
@@ -2319,15 +2312,7 @@ export class ConcatRenderService {
     };
     const watchResources = async (snapshot: SystemResourceSnapshot) => {
       checkpoint.latestResources = snapshot;
-      const peak = (key: "cpuUsagePercent" | "gpuUsagePercent" | "gpuEncodeUsagePercent" | "ffmpegPrivateBytes") =>
-        Math.max(peakResources?.[key] ?? 0, snapshot[key] ?? 0);
-      peakResources = {
-        ...snapshot,
-        cpuUsagePercent: peak("cpuUsagePercent"),
-        gpuUsagePercent: peak("gpuUsagePercent"),
-        gpuEncodeUsagePercent: peak("gpuEncodeUsagePercent"),
-        ffmpegPrivateBytes: peak("ffmpegPrivateBytes"),
-      };
+      peakResources = peakSystemResources(peakResources, snapshot);
       await this.checkpoints.appendDiagnostic(checkpoint, {
         event: "RUNTIME_RESOURCE",
         stage: "SINGLE_PASS",
@@ -2664,21 +2649,18 @@ export class ConcatRenderService {
           adaptiveState = gate;
           let waveSize = Math.min(gate.currentJobs, pending.length - cursor);
           if (runtimePolicy.maximumRenderTempBytes) {
-            const budget = runtimePolicy.maximumRenderTempBytes - (resources.renderWorkingBytes ?? 0);
-            const waveBytes = () =>
+            waveSize = affordableWaveSize(
               pending
                 .slice(cursor, cursor + waveSize)
-                .reduce(
-                  (sum, index) =>
-                    sum +
-                    estimatedIntermediateBytes(
-                      segmentMs(index),
-                      job.resolution,
-                      runtimePolicy.resourceProfile ?? "BALANCED",
-                    ),
-                  0,
-                );
-            while (waveSize > 0 && waveBytes() > budget) waveSize -= 1;
+                .map((index) =>
+                  estimatedIntermediateBytes(
+                    segmentMs(index),
+                    job.resolution,
+                    runtimePolicy.resourceProfile ?? "BALANCED",
+                  ),
+                ),
+              runtimePolicy.maximumRenderTempBytes - (resources.renderWorkingBytes ?? 0),
+            );
             if (waveSize < 1)
               throw new DiskSpacePauseError(
                 "Render TEMP 已達到使用者設定上限；已完成的分段都保留。請提高 TEMP 上限或清理可重建工作檔後繼續。",
@@ -2688,17 +2670,18 @@ export class ConcatRenderService {
           const wave = pending.slice(cursor, cursor + waveSize);
           const waveStartedAt = Date.now();
           peakResources = undefined;
-          const settled = await Promise.allSettled(
+          let failure: { reason: unknown } | undefined;
+          await Promise.all(
             wave.map((index) =>
-              renderSegment(index).catch((error: unknown) => {
-                // One failed segment stops its siblings; the finished ones are already recorded.
+              renderSegment(index).catch((reason: unknown) => {
+                // One failed segment stops its siblings; the finished ones are already recorded. Only the first error
+                // is the cause: the siblings then fail because they were stopped.
+                failure ??= { reason };
                 controller.abort();
-                throw error;
               }),
             ),
           );
-          const failure = settled.find((item): item is PromiseRejectedResult => item.status === "rejected");
-          if (failure) throw failure.reason;
+          if (failure) throw (failure as { reason: unknown }).reason;
           cursor += waveSize;
           if (cursor >= pending.length || controller.signal.aborted) break;
           const elapsedMs = Math.max(1, Date.now() - waveStartedAt);
@@ -3149,28 +3132,7 @@ export class ConcatRenderService {
                 decoderName: decoderName(qsvIndexes, decodeBackend),
                 onResourceSnapshot: async (snapshot) => {
                   checkpoint.latestResources = snapshot;
-                  wavePeakResources = {
-                    ...(wavePeakResources ?? snapshot),
-                    ...snapshot,
-                    cpuUsagePercent: Math.max(wavePeakResources?.cpuUsagePercent ?? 0, snapshot.cpuUsagePercent ?? 0),
-                    gpuUsagePercent: Math.max(wavePeakResources?.gpuUsagePercent ?? 0, snapshot.gpuUsagePercent ?? 0),
-                    gpuEncodeUsagePercent: Math.max(
-                      wavePeakResources?.gpuEncodeUsagePercent ?? 0,
-                      snapshot.gpuEncodeUsagePercent ?? 0,
-                    ),
-                    gpuDecodeUsagePercent: Math.max(
-                      wavePeakResources?.gpuDecodeUsagePercent ?? 0,
-                      snapshot.gpuDecodeUsagePercent ?? 0,
-                    ),
-                    gpuComputeUsagePercent: Math.max(
-                      wavePeakResources?.gpuComputeUsagePercent ?? 0,
-                      snapshot.gpuComputeUsagePercent ?? 0,
-                    ),
-                    ffmpegPrivateBytes: Math.max(
-                      wavePeakResources?.ffmpegPrivateBytes ?? 0,
-                      snapshot.ffmpegPrivateBytes ?? 0,
-                    ),
-                  };
+                  wavePeakResources = peakSystemResources(wavePeakResources, snapshot);
                   if (snapshot.currentJobs && snapshot.ffmpegPrivateBytes) {
                     adaptiveState.observedPeakPerJobBytes = Math.max(
                       adaptiveState.observedPeakPerJobBytes ?? 0,
@@ -3362,27 +3324,22 @@ export class ConcatRenderService {
         adaptiveState = gate;
         let waveSize = Math.min(adaptiveState.currentJobs, groups.length - groupCursor);
         if (runtimePolicy.maximumRenderTempBytes) {
-          const currentWorkingBytes = resources.renderWorkingBytes ?? 0;
-          while (waveSize > 0) {
-            const predictedWaveBytes = groups
+          waveSize = affordableWaveSize(
+            groups
               .slice(groupCursor, groupCursor + waveSize)
-              .reduce(
-                (sum, group) =>
-                  sum +
-                  estimatedIntermediateBytes(
-                    Math.max(
-                      0,
-                      group.reduce((duration, item) => duration + item.durationMs, 0) -
-                        transitionSeconds * 1000 * Math.max(0, group.length - 1),
-                    ),
-                    resolution,
-                    runtimePolicy.resourceProfile ?? "BALANCED",
+              .map((group) =>
+                estimatedIntermediateBytes(
+                  Math.max(
+                    0,
+                    group.reduce((duration, item) => duration + item.durationMs, 0) -
+                      transitionSeconds * 1000 * Math.max(0, group.length - 1),
                   ),
-                0,
-              );
-            if (currentWorkingBytes + predictedWaveBytes <= runtimePolicy.maximumRenderTempBytes) break;
-            waveSize -= 1;
-          }
+                  resolution,
+                  runtimePolicy.resourceProfile ?? "BALANCED",
+                ),
+              ),
+            runtimePolicy.maximumRenderTempBytes - (resources.renderWorkingBytes ?? 0),
+          );
           if (waveSize < 1) {
             const snapshot = await diskMonitor.snapshot("TEMP_BUDGET_WAIT", `${completedJobs + 1}/${totalJobs}`);
             throw new DiskSpacePauseError(
@@ -3519,17 +3476,6 @@ export class ConcatRenderService {
       // Without this check an unread clip simply disappears from the finished video.
       const missingDuration = missingDurationMessage(project);
       if (missingDuration) throw new Error(missingDuration);
-      const transitionMs = request.transitionSeconds * 1000;
-      const [tooShort] = findClipsTooShortForTransition(project, transitionMs, { includeIntro: request.prependIntro });
-      if (tooShort)
-        throw new Error(
-          tooShortClipMessage(
-            tooShort.index + 1,
-            project.sources.find((asset) => asset.id === tooShort.assetId)?.fileName ?? tooShort.assetId,
-            tooShort.durationMs,
-            transitionMs,
-          ),
-        );
       const introPrefix = request.prependIntro ? outputIntroSegments : [];
       if (request.prependIntro) {
         if (!introPrefix.length) throw new Error("已選擇自動串接片頭，但目前沒有已確認的 Intro 片段。");
@@ -3540,6 +3486,13 @@ export class ConcatRenderService {
           throw new Error(`Intro 總長超過目前設定的 ${Math.round(introTargetDurationMs / 1000)} 秒。`);
       }
       const expected = [...introPrefix, ...mainRenderSelections(project)];
+      const transitionMs = request.transitionSeconds * 1000;
+      const tooShort = expected.findIndex((clip) => isTooShortForTransition(clip.outMs - clip.inMs, transitionMs));
+      if (expected.length > 1 && tooShort >= 0) {
+        const { assetId, inMs, outMs } = expected[tooShort];
+        const fileName = project.sources.find((asset) => asset.id === assetId)?.fileName ?? assetId;
+        throw new Error(tooShortClipMessage(tooShort + 1, fileName, outMs - inMs, transitionMs));
+      }
       const requested = request.clipSelections;
       if (
         !requested ||
@@ -4456,20 +4409,20 @@ export class ConcatRenderService {
         });
       } else {
         let baseExpectedDurationMs = basePlan.expectedDurationMs;
+        const overlays: string[] = [];
+        if (subtitleAssPath) overlays.push(`ass=filename='${escapeFfmpegFilterPath(subtitleAssPath)}'`);
+        if (watermarkActive && watermarkTextPaths) {
+          const fonts = resolveWatermarkFonts();
+          overlays.push(
+            buildWatermarkFilterChain(watermarkSettings, basePlan.width, basePlan.height, {
+              chineseTextFilePath: watermarkTextPaths.chinese,
+              englishTextFilePath: watermarkTextPaths.english,
+              chineseFontFilePath: fonts.chinese,
+              englishFontFilePath: fonts.english,
+            }),
+          );
+        }
         if (singlePassActive) {
-          const overlays: string[] = [];
-          if (subtitleAssPath) overlays.push(`ass=filename='${escapeFfmpegFilterPath(subtitleAssPath)}'`);
-          if (watermarkActive && watermarkTextPaths) {
-            const fonts = resolveWatermarkFonts();
-            overlays.push(
-              buildWatermarkFilterChain(watermarkSettings, basePlan.width, basePlan.height, {
-                chineseTextFilePath: watermarkTextPaths.chinese,
-                englishTextFilePath: watermarkTextPaths.english,
-                chineseFontFilePath: fonts.chinese,
-                englishFontFilePath: fonts.english,
-              }),
-            );
-          }
           await assertDiskBoundary("BEFORE_BASE_MASTER", "畫面／基礎原音 master");
           await this.renderCommands?.waitAtSafeBoundary(signal, "畫面／基礎原音 master 尚未啟動，已在安全邊界暫停。");
           const singlePass = await this.renderSinglePassBaseMaster({
@@ -4539,20 +4492,9 @@ export class ConcatRenderService {
             throw new Error("分段時間線驗證失敗，已停止且不會留下不完整成品。");
           let filterGraph = plan.filterGraph;
           let videoOutputLabel = plan.videoOutputLabel;
-          if (subtitleAssPath) {
-            filterGraph = `${filterGraph};[${videoOutputLabel}]ass=filename='${escapeFfmpegFilterPath(subtitleAssPath)}'[vsub]`;
-            videoOutputLabel = "vsub";
-          }
-          if (watermarkActive && watermarkTextPaths) {
-            const fonts = resolveWatermarkFonts();
-            const watermarkFilter = buildWatermarkFilterChain(watermarkSettings, plan.width, plan.height, {
-              chineseTextFilePath: watermarkTextPaths.chinese,
-              englishTextFilePath: watermarkTextPaths.english,
-              chineseFontFilePath: fonts.chinese,
-              englishFontFilePath: fonts.english,
-            });
-            filterGraph = `${filterGraph};[${videoOutputLabel}]${watermarkFilter}[vwatermark]`;
-            videoOutputLabel = "vwatermark";
+          if (overlays.length) {
+            filterGraph = `${filterGraph};[${videoOutputLabel}]${overlays.join(",")}[voverlay]`;
+            videoOutputLabel = "voverlay";
           }
           const args = [
             "-hide_banner",

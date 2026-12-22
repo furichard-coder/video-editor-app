@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useModalFocus } from "./modal-focus";
 import { ConfirmProvider } from "./ui/ConfirmProvider";
 import { DropZone } from "./app/DropZone";
@@ -23,8 +23,6 @@ import { useSourceListControls } from "./app/useSourceListControls";
 import { useUiPreferences } from "./app/useUiPreferences";
 import { useUndoRedo } from "./app/useUndoRedo";
 import { FilmClock } from "./film/film-clock";
-import { buildTimelineOverview } from "./film/film-model";
-import { currentWorkspace, WORKSPACE_REGISTRY } from "./workspace/registry";
 import { ConcatTimeline } from "./workspace/ConcatTimeline";
 import { locateAssetCard } from "./workspace/locate-asset";
 import { SourcesWorkspace } from "./workspace/sources/SourcesWorkspace";
@@ -39,6 +37,8 @@ import type { WorkspaceContext } from "./workspace/types";
 function AppShell() {
   useModalFocus();
   const [notice, setNotice] = useState<string>();
+  /** A message about where the user's work is; it stays until the next one. */
+  const [lastingNotice, setLastingNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const [selectedAssetId, setSelectedAssetId] = useState<string>();
   const [wideLibrary, setWideLibrary] = useState(false);
@@ -57,10 +57,7 @@ function AppShell() {
     showGridOutputTimes: ui.showGridOutputTimes,
     gridOutputIncludeIntro: ui.gridOutputIncludeIntro,
   });
-  const film = useMemo(
-    () => project && buildTimelineOverview(project, list.renderDefaults),
-    [project, list.renderDefaults],
-  );
+  const { film } = derived;
   const imports = useImportFlow({ store, setNotice, setError, setPlacementQueue: views.setPlacementQueue });
   const files = useProjectFiles({
     store,
@@ -69,6 +66,7 @@ function AppShell() {
     setShowFileMenu: views.setShowFileMenu,
     resetImport: imports.resetImport,
     setNotice,
+    setLastingNotice,
     setError,
   });
   const history = useUndoRedo({
@@ -91,6 +89,7 @@ function AppShell() {
   const { appInfo } = useProjectSync({
     store,
     setNotice,
+    setLastingNotice,
     setError,
     setViewMode: list.setViewMode,
     setRenderDefaults: list.setRenderDefaults,
@@ -112,10 +111,10 @@ function AppShell() {
 
   // A finished message goes away by itself; one that offers to undo a removal stays until the next message.
   useEffect(() => {
-    if (!notice || views.lastRemovedMainId) return;
+    if (!notice || notice === lastingNotice || views.lastRemovedMainId) return;
     const timer = window.setTimeout(() => setNotice(undefined), 8_000);
     return () => window.clearTimeout(timer);
-  }, [notice, views.lastRemovedMainId]);
+  }, [notice, lastingNotice, views.lastRemovedMainId]);
 
   if (!project || !film) {
     return (
@@ -159,13 +158,15 @@ function AppShell() {
     project,
     timelineDurationMs: derived.timelineDurationMs,
     sortedVideos: derived.sortedVideos,
-    views,
+    registerLeaveGuard: views.registerLeaveGuard,
+    openMaterialAnalysis: views.openMaterialAnalysis,
+    openAiSettings: () => views.setShowAiSettings(true),
+    onUnsavedSubtitles: views.setUnsavedSubtitles,
     onProjectUpdated: setProject,
     close: views.closePage,
     openWorkspace: (id) => void views.openWorkspace(id),
   };
-  // 剪輯 is the default home; a page replaces it, a legacy dialog opens over it.
-  const showHome = WORKSPACE_REGISTRY[views.activeWorkspace].kind !== "page";
+  const showHome = views.activeWorkspace === "SOURCES";
 
   return (
     <main className="app-shell">
@@ -190,7 +191,7 @@ function AppShell() {
         uiZoom={ui.uiZoom}
         saveState={store.saveState}
         savedAt={store.savedAt}
-        activeWorkspace={currentWorkspace(views.activeWorkspace, views)}
+        activeWorkspace={views.activeWorkspace}
         hasMainClips={mainClips.length > 0}
         output={runningOutput}
         onOpenWorkspace={(id) => void views.openWorkspace(id)}
@@ -229,6 +230,7 @@ function AppShell() {
               clock={clock}
               viewMode={list.viewMode}
               wideLibrary={wideLibrary}
+              onShowFilm={() => setWideLibrary(false)}
               selectedAssetId={selectedAssetId}
               onSelectedAssetChange={setSelectedAssetId}
               externalOpeningId={views.externalOpeningId}
@@ -268,7 +270,7 @@ function AppShell() {
               onOpenExternalDirect={grid.handleCardOpenExternalDirect}
               onOpenExternalOptions={views.setExternalAsset}
               onOpenVolume={views.setVolumeAsset}
-              onOpenMaterialAnalysis={views.handleCardOpenMaterialAnalysis}
+              onOpenMaterialAnalysis={views.openMaterialAnalysis}
               onOpenMediaInsertion={views.setMediaInsertionVideo}
               onRemove={views.setConfirmRemoveAsset}
               onAssetUpdated={actions.updateAsset}
@@ -305,7 +307,6 @@ function AppShell() {
         renderDefaults={list.renderDefaults}
         sortedAssets={sortedAssets}
         mainClips={mainClips}
-        workspace={workspace}
         isCurrent={isCurrent}
         setNotice={setNotice}
         setProject={setProject}

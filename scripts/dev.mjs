@@ -37,6 +37,7 @@ vite.printUrls();
 
 let electronProcess;
 function startElectron() {
+  if (stopping) return;
   const started = spawn(require("electron"), [appRoot], {
     cwd: appRoot,
     env: { ...process.env, VITE_DEV_SERVER_URL: `http://${host}:${port}` },
@@ -58,7 +59,7 @@ async function stop(exitCode = 0) {
   if (stopping) return;
   stopping = true;
   compiler.kill();
-  if (electronProcess.exitCode === null && electronProcess.signalCode === null) electronProcess.kill();
+  if (electronProcess?.exitCode === null && electronProcess.signalCode === null) electronProcess.kill();
   try {
     await vite.close();
   } finally {
@@ -72,7 +73,8 @@ process.on("SIGTERM", () => void stop());
 startElectron();
 // The window updates itself through Vite; changes to the main process need a new one.
 onBuilt = () => {
-  if (stopping) return;
+  // While the old program is still closing, the new one is on its way and will use this build.
+  if (stopping || !electronProcess) return;
   const previous = electronProcess;
   electronProcess = undefined;
   previous.once("exit", startElectron);

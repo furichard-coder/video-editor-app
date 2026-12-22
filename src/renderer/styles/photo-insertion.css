@@ -94,11 +94,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.photo-insertion-preview-line {
-  margin: 10px 0 0;
-  color: #aab8be;
-  font-size: var(--fs-xs);
-}
 .photo-insertion-existing {
   display: grid;
   gap: 7px;

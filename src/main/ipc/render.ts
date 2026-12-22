@@ -6,7 +6,9 @@ import { app, BrowserWindow, clipboard, dialog, shell as electronShell } from "e
 import type {
   AudioPreviewRequest,
   ConcatRenderEstimateRequest,
+  ConcatRenderProgress,
   ConcatRenderRequest,
+  ConcatRenderResult,
   RenderTempLocationConfig,
   RenderTempLocationStatus,
   RenderCheckpointRemapRequest,
@@ -483,6 +485,48 @@ export function registerRenderIpc(deps: RenderIpcDeps): RenderIpcStatus {
       });
       publishConcatProgress(progress);
     };
+  /** Runs an admitted render, new or resumed, and records how it ended everywhere the app shows it. */
+  const runRenderJob = async (
+    job: JobLifecycle,
+    label: string,
+    render: (report: (progress: ConcatRenderProgress) => void) => Promise<ConcatRenderResult>,
+  ): Promise<ConcatRenderResult> => {
+    const releasePowerGuard = renderPowerGuard.acquire();
+    const backgroundJobId = beginBackgroundJob("CONCAT_RENDER", label);
+    let successfulResult: ConcatRenderResult | undefined;
+    try {
+      const result = await render(concatProgressSink(job, backgroundJobId));
+      await registerCompletedRender(outputHistory, result, store.getProject().name, store.getProject().id);
+      finishBackgroundJob(backgroundJobId, result.cancelled ? "CANCELLED" : "COMPLETED", {
+        detail: result.cancelled ? "使用者取消，已完成的部分已保留" : result.outputPath,
+      });
+      concatJobs.finish(job, result.cancelled ? "CANCELLED" : "COMPLETED");
+      renderCommands.markTerminal(result);
+      if (!result.historyWarning && completedRenderQualifies(result)) successfulResult = result;
+      return result;
+    } catch (error) {
+      finishBackgroundJob(
+        backgroundJobId,
+        error instanceof Error && error.name === "AbortError" ? "CANCELLED" : "FAILED",
+        { error: error instanceof Error ? error.message : String(error) },
+      );
+      concatJobs.finish(job, concatOutcome(error));
+      renderCommands.markFailed(error);
+      throw error;
+    } finally {
+      concatJobs.finish(job, "FAILED");
+      releasePowerGuard();
+      if (successfulResult)
+        notifyPowerSuccess(
+          "RENDER_SUCCESS",
+          userPreferences.snapshot().renderDefaults.postSuccessPower ?? {
+            enabled: false,
+            trigger: "RENDER_SUCCESS",
+            action: "SHUTDOWN",
+          },
+        );
+    }
+  };
   const executeConcatStartUnlocked = async (request: ConcatRenderRequest, job: JobLifecycle) => {
     if (!request || typeof request.outputToken !== "string") throw new Error("串連預覽要求格式無效。");
     const selectedOutput = outputTokens.get(request.outputToken);
@@ -559,48 +603,12 @@ export function registerRenderIpc(deps: RenderIpcDeps): RenderIpcStatus {
     request.estimatedFinalOutputBytes = selectedMode.estimatedOutputBytes;
     postSuccessPower.cancel("偵測到新的轉檔工作；已取消先前排定的電源動作。");
     if (!job.transition("RUNNING")) throw new DOMException("轉檔準備已取消。", "AbortError");
-    const releasePowerGuard = renderPowerGuard.acquire();
-    const backgroundJobId = beginBackgroundJob("CONCAT_RENDER", "片頭／正片預覽產出");
-    let successfulResult: import("../../shared/domain").ConcatRenderResult | undefined;
-    try {
+    return runRenderJob(job, "片頭／正片預覽產出", (report) => {
       renderCommands.markStarting(request);
-      const result = await concatRenderer.render(
-        request,
-        selectedOutput.outputPath,
-        job.signal,
-        concatProgressSink(job, backgroundJobId),
-        { allowOverwrite: selectedOutput.allowOverwrite },
-      );
-      await registerCompletedRender(outputHistory, result, store.getProject().name, store.getProject().id);
-      finishBackgroundJob(backgroundJobId, result.cancelled ? "CANCELLED" : "COMPLETED", {
-        detail: result.cancelled ? "使用者取消，已保留可播放結尾" : result.outputPath,
+      return concatRenderer.render(request, selectedOutput.outputPath, job.signal, report, {
+        allowOverwrite: selectedOutput.allowOverwrite,
       });
-      concatJobs.finish(job, result.cancelled ? "CANCELLED" : "COMPLETED");
-      renderCommands.markTerminal(result);
-      if (!result.historyWarning && completedRenderQualifies(result)) successfulResult = result;
-      return result;
-    } catch (error) {
-      finishBackgroundJob(
-        backgroundJobId,
-        error instanceof Error && error.name === "AbortError" ? "CANCELLED" : "FAILED",
-        { error: error instanceof Error ? error.message : String(error) },
-      );
-      concatJobs.finish(job, concatOutcome(error));
-      renderCommands.markFailed(error);
-      throw error;
-    } finally {
-      concatJobs.finish(job, "FAILED");
-      releasePowerGuard();
-      if (successfulResult)
-        notifyPowerSuccess(
-          "RENDER_SUCCESS",
-          userPreferences.snapshot().renderDefaults.postSuccessPower ?? {
-            enabled: false,
-            trigger: "RENDER_SUCCESS",
-            action: "SHUTDOWN",
-          },
-        );
-    }
+    });
   };
   const executeConcatStart = (request: ConcatRenderRequest) =>
     withRenderAdmission(() => withConcatJob((job) => executeConcatStartUnlocked(request, job)), true);
@@ -743,48 +751,16 @@ export function registerRenderIpc(deps: RenderIpcDeps): RenderIpcStatus {
     assertRenderNotCancelled(job);
     postSuccessPower.cancel("偵測到新的續轉工作；已取消先前排定的電源動作。");
     if (!job.transition("RUNNING")) throw new DOMException("轉檔準備已取消。", "AbortError");
-    const releasePowerGuard = renderPowerGuard.acquire();
-    const backgroundJobId = beginBackgroundJob("CONCAT_RENDER", "從 checkpoint 續轉片頭／正片預覽");
-    let successfulResult: import("../../shared/domain").ConcatRenderResult | undefined;
-    try {
+    return runRenderJob(job, "從 checkpoint 續轉片頭／正片預覽", (report) => {
       renderCommands.markResuming(offer?.mode ?? "NORMAL");
-      const result = await concatRenderer.resume(
+      return concatRenderer.resume(
         checkpointId,
         job.signal,
-        concatProgressSink(job, backgroundJobId),
+        report,
         resumeDefaults.tempLocations,
         resumeDefaults.tempLocationSelection ?? "AUTO",
       );
-      await registerCompletedRender(outputHistory, result, store.getProject().name, store.getProject().id);
-      finishBackgroundJob(backgroundJobId, result.cancelled ? "CANCELLED" : "COMPLETED", {
-        detail: result.cancelled ? "使用者取消，已保留可播放結尾與完成片段" : result.outputPath,
-      });
-      concatJobs.finish(job, result.cancelled ? "CANCELLED" : "COMPLETED");
-      renderCommands.markTerminal(result);
-      if (!result.historyWarning && completedRenderQualifies(result)) successfulResult = result;
-      return result;
-    } catch (error) {
-      finishBackgroundJob(
-        backgroundJobId,
-        error instanceof Error && error.name === "AbortError" ? "CANCELLED" : "FAILED",
-        { error: error instanceof Error ? error.message : String(error) },
-      );
-      concatJobs.finish(job, concatOutcome(error));
-      renderCommands.markFailed(error);
-      throw error;
-    } finally {
-      concatJobs.finish(job, "FAILED");
-      releasePowerGuard();
-      if (successfulResult)
-        notifyPowerSuccess(
-          "RENDER_SUCCESS",
-          userPreferences.snapshot().renderDefaults.postSuccessPower ?? {
-            enabled: false,
-            trigger: "RENDER_SUCCESS",
-            action: "SHUTDOWN",
-          },
-        );
-    }
+    });
   };
   const executeConcatResume = (checkpointId?: string) =>
     withRenderAdmission(

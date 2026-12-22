@@ -38,6 +38,25 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
+describe("volume of a whole clip", () => {
+  const whole = (endMs: number, startMs = 0) => [{ id: "v", startMs, endMs, volumePercent: 40 }];
+
+  it("stays the volume of the whole clip when the clip is made shorter and longer again", async () => {
+    const [a] = ids;
+    await store.setPreviewRange(a, 2_000, 9_000);
+    await store.setVolumeSegments(a, whole(9_000, 2_000));
+    await store.setPreviewRange(a, 1_000, 15_000);
+    expect(clip(a).volumeSegments).toMatchObject([{ startMs: 1_000, endMs: 15_000, volumePercent: 40 }]);
+  });
+
+  it("leaves a volume that was set for one part where it is", async () => {
+    const [a] = ids;
+    await store.setVolumeSegments(a, whole(5_000, 1_000));
+    await store.setPreviewRange(a, 0, 15_000);
+    expect(clip(a).volumeSegments).toMatchObject([{ startMs: 1_000, endMs: 5_000 }]);
+  });
+});
+
 describe("using one file more than once", () => {
   it("repeats a clip with its settings; each copy is then edited on its own", async () => {
     const [a, b, c] = ids;

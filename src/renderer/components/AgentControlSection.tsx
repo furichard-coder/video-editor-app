@@ -59,15 +59,13 @@ export function AgentControlSection() {
         </span>
       </label>
       {status.enabled && (
-        <>
-          <div className="agent-control-setup">
-            <button className="secondary-button" type="button" onClick={() => void copy()}>
-              {copied ? "已複製" : "複製 MCP 設定"}
-            </button>
-            <small>貼到代理程式的 MCP 設定檔。用命令列的話，執行檔在：</small>
-            <code>{status.launcherPath}</code>
-          </div>
-        </>
+        <div className="agent-control-setup">
+          <button className="secondary-button" type="button" onClick={() => void copy()}>
+            {copied ? "已複製" : "複製 MCP 設定"}
+          </button>
+          <small>貼到代理程式的 MCP 設定檔。用命令列的話，執行檔在：</small>
+          <code>{status.launcherPath}</code>
+        </div>
       )}
       {status.recent.length > 0 && (
         <ul className="agent-control-recent" aria-label="最近的外部操作">

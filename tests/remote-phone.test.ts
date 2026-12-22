@@ -68,9 +68,7 @@ describe("editing from the phone", () => {
     expect((await command(phone.origin, { Origin: phone.origin }, "project_get")).status).toBe(401);
     // The cookie alone is not enough to change anything.
     expect((await command(phone.origin, { Origin: phone.origin, Cookie: phone.cookie }, "undo")).status).toBe(401);
-    // Cancelling keeps its own two-step route.
-    expect((await command(phone.origin, phone.headers, "render_cancel")).status).toBe(400);
-    expect((await command(phone.origin, phone.headers, "constructor")).status).toBe(400);
+    expect((await command(phone.origin, phone.headers, 5 as never)).status).toBe(400);
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -102,7 +100,7 @@ describe("editing from the phone", () => {
     const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
     await reader.read();
     server.projectChanged("v2");
-    expect((await reader.read()).value).toBe('event: project\ndata:{"version":"v2"}\n\n');
+    expect((await reader.read()).value).toBe('event: project\ndata:{"updatedAt":"v2"}\n\n');
     abort.abort();
   });
 });
@@ -168,7 +166,80 @@ describe("remembered phones", () => {
   });
 });
 
+it("starts by itself once the network is ready, unless it was turned off", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  let addresses = ["192.0.2.1"]; // Reserved for documentation: no computer can listen there.
+  const server = new RemoteControlServer(new RenderCommandState("P"), () => addresses);
+  running.push(server);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await server.startInBackground();
+    expect(server.status().enabled).toBe(false);
+    addresses = ["127.0.0.1"];
+    vi.advanceTimersByTime(30_000);
+  } finally {
+    vi.useRealTimers();
+  }
+  await vi.waitFor(() => expect(server.status().enabled).toBe(true));
+
+  await server.stop();
+  addresses = ["192.0.2.1"];
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await server.startInBackground();
+    await server.stop();
+    addresses = ["127.0.0.1"];
+    vi.advanceTimersByTime(60_000);
+  } finally {
+    vi.useRealTimers();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(server.status().enabled).toBe(false);
+});
+
 describe("createPhoneBackend", () => {
+  it("gives up a preview copy shortly after the phone went to another clip, without holding up thumbnails", async () => {
+    vi.useFakeTimers();
+    try {
+      const make = vi.fn(() => new Promise<void>(() => undefined));
+      const cancel = vi.fn();
+      const backend = createPhoneBackend({
+        run: async () => undefined,
+        find: async () => Promise.reject(new Error("沒有")),
+        make,
+        cancel,
+      });
+      const left = new AbortController();
+      const film = backend.picture("a", "VIDEO_PROXY", left.signal);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await backend.picture("b", "VIDEO_PROXY")).toBeUndefined();
+      void backend.picture("c", "THUMBNAIL");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(make.mock.calls).toEqual([
+        ["a", "VIDEO_PROXY"],
+        ["c", "THUMBNAIL"],
+      ]);
+
+      left.abort();
+      expect(await film).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(3_000);
+      // Asking again keeps it going; the second time nobody asks.
+      const back = new AbortController();
+      const again = backend.picture("a", "VIDEO_PROXY", back.signal);
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(cancel).not.toHaveBeenCalled();
+      back.abort();
+      await again;
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(cancel).toHaveBeenCalledExactlyOnceWith("a", "VIDEO_PROXY");
+      void backend.picture("b", "VIDEO_PROXY");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(make).toHaveBeenLastCalledWith("b", "VIDEO_PROXY");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("makes a missing picture once and at most two at a time", async () => {
     const made = new Set<string>();
     const finish: (() => void)[] = [];
@@ -188,6 +259,7 @@ describe("createPhoneBackend", () => {
         return `/cache/${clipId}`;
       },
       make,
+      cancel: () => undefined,
     });
     const first = backend.picture("a", "THUMBNAIL");
     const again = backend.picture("a", "THUMBNAIL");

@@ -91,6 +91,22 @@ function InsertionMediaPreview({
         {error && <small className="inline-error">{error}</small>}
       </div>
     );
+  const players = (
+    <>
+      {audioItem?.sfxEnabled && <audio ref={sfxRef} src={PHOTO_SOUND_PREVIEW_URL} preload="auto" />}
+      {bgmTrack && audioItem?.bgmEnabled && (
+        <audio
+          ref={bgmRef}
+          src={`preview-media://bgm/${encodeURIComponent(bgmTrack.id)}`}
+          preload="auto"
+          onTimeUpdate={(event) => {
+            if (event.currentTarget.currentTime >= bgmTrack.sourceOutMs / 1000 - 0.03)
+              event.currentTarget.currentTime = bgmTrack.sourceInMs / 1000;
+          }}
+        />
+      )}
+    </>
+  );
   return asset.kind === "VIDEO" ? (
     <div className="insertion-video-preview">
       <video
@@ -126,18 +142,7 @@ function InsertionMediaPreview({
       >
         {playing ? "❚❚ 暫停" : "▶ 播放"}
       </button>
-      {audioItem?.sfxEnabled && <audio ref={sfxRef} src={PHOTO_SOUND_PREVIEW_URL} preload="auto" />}
-      {bgmTrack && audioItem?.bgmEnabled && (
-        <audio
-          ref={bgmRef}
-          src={`preview-media://bgm/${encodeURIComponent(bgmTrack.id)}`}
-          preload="auto"
-          onTimeUpdate={(event) => {
-            if (event.currentTarget.currentTime >= bgmTrack.sourceOutMs / 1000 - 0.03)
-              event.currentTarget.currentTime = bgmTrack.sourceInMs / 1000;
-          }}
-        />
-      )}
+      {players}
     </div>
   ) : (
     <div className="insertion-image-preview-with-audio">
@@ -147,18 +152,7 @@ function InsertionMediaPreview({
           ▶ 試聽 SFX／BGM
         </button>
       )}
-      {audioItem?.sfxEnabled && <audio ref={sfxRef} src={PHOTO_SOUND_PREVIEW_URL} preload="auto" />}
-      {bgmTrack && audioItem?.bgmEnabled && (
-        <audio
-          ref={bgmRef}
-          src={`preview-media://bgm/${encodeURIComponent(bgmTrack.id)}`}
-          preload="auto"
-          onTimeUpdate={(event) => {
-            if (event.currentTarget.currentTime >= bgmTrack.sourceOutMs / 1000 - 0.03)
-              event.currentTarget.currentTime = bgmTrack.sourceInMs / 1000;
-          }}
-        />
-      )}
+      {players}
     </div>
   );
 }

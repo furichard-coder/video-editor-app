@@ -12,6 +12,8 @@ interface ProjectFilesOptions {
   setShowFileMenu(show: boolean): void;
   resetImport(): void;
   setNotice(value: string | undefined): void;
+  /** Marks a notice that must not go away by itself. */
+  setLastingNotice(value: string): void;
   setError(value: string | undefined): void;
 }
 
@@ -23,6 +25,7 @@ export function useProjectFiles({
   setShowFileMenu,
   resetImport,
   setNotice,
+  setLastingNotice,
   setError,
 }: ProjectFilesOptions) {
   const {
@@ -153,11 +156,12 @@ export function useProjectFiles({
       if (!adoptProjectResult(result.project, true, startedAt, eventAtStart)) return;
       closeProjectViews();
       setProjectFilePath(result.filePath);
-      setNotice(
-        fromBackup
-          ? `已從自動備份開啟「${result.project.name}」。原本的專案檔沒有改動；確認內容後請用「另存專案…」儲存。`
-          : `已開啟專案「${result.project.name}」；來源檔仍以唯讀引用。${"backupNotice" in result && result.backupNotice ? ` ${result.backupNotice}` : ""}`,
-      );
+      const backupNotice = "backupNotice" in result ? result.backupNotice : undefined;
+      const message = fromBackup
+        ? `已從自動備份開啟「${result.project.name}」。原本的專案檔沒有改動；確認內容後請用「另存專案…」儲存。`
+        : `已開啟專案「${result.project.name}」；來源檔仍以唯讀引用。${backupNotice ? ` ${backupNotice}` : ""}`;
+      setNotice(message);
+      if (fromBackup || backupNotice) setLastingNotice(message);
     } catch (reason) {
       if (activeEpoch.current === startedAt) setError(errorMessage(reason));
     } finally {
@@ -171,13 +175,14 @@ export function useProjectFiles({
   const leaveTo = (action: LeaveAction | undefined) =>
     action === "OPEN" || action === "OPEN_BACKUP" ? openProjectFile(action === "OPEN_BACKUP") : createNewProject();
 
-  /** New and Open share one guard: an unnamed project with user edits is only left after save, discard, or cancel. */
+  /** New and Open share one guard: a project whose edits are in no project file is only left after save, discard, or cancel. */
   const requestLeaveProject = async (action: LeaveAction) => {
     if (activeFileOperation.current) return;
     setShowFileMenu(false);
     const pageAllows = confirmLeavePage();
     if (pageAllows !== true && !(await pageAllows)) return;
-    if (!projectFilePath && project && hasUnsavedUserEdits(project)) setLeaveAction(action);
+    const { notWrittenBack } = await window.sourceApp.getProjectFileState();
+    if (project && (notWrittenBack || (!projectFilePath && hasUnsavedUserEdits(project)))) setLeaveAction(action);
     else await leaveTo(action);
   };
 

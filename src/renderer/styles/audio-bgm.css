@@ -78,8 +78,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-.audio-advanced-grid label,
-.audio-preset-select {
+.audio-advanced-grid label {
   display: grid;
   gap: 6px;
   font-weight: 650;

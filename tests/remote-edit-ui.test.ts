@@ -16,6 +16,7 @@ const video = (clipId: string, overrides = {}) => ({
 });
 const project = (version: string, clips: unknown[]) => ({
   version,
+  updatedAt: version,
   outputDurationMs: 12_000,
   clips,
   pendingClips: [{ clipId: "p", fileName: "p.mp4" }],
@@ -105,7 +106,7 @@ describe("phone editing page", () => {
 
   it("shows the newest film when the computer changed it, and says so when an edit was too late", async () => {
     answer = () => project("v2", [video("b")]);
-    push('event: project\ndata:{"version":"v2"}\n\n');
+    push('event: project\ndata:{"updatedAt":"v2"}\n\n');
     await vi.waitFor(() => expect(clips()).toEqual(["b.mp4"]));
     answer = (command) => {
       if (command === "clip_remove") throw new Error("專案剛才在別處已經改過");

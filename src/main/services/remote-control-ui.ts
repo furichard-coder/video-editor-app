@@ -337,7 +337,7 @@ export const REMOTE_JS = String.raw`(() => {
           buffer = buffer.slice(boundary + 2);
           const lines = packet.split("\n");
           const data = lines.find((line) => line.startsWith("data:"));
-          if (data && lines.includes("event: project")) shared.onProjectChanged?.(JSON.parse(data.slice(5)).version);
+          if (data && lines.includes("event: project")) shared.onProjectChanged?.(JSON.parse(data.slice(5)).updatedAt);
           else if (data) render(JSON.parse(data.slice(5)));
           boundary = buffer.indexOf("\n\n");
         }

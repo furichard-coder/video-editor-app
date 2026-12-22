@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectManifest, SourceAsset } from "../../src/shared/domain";
+import type { MainStartCardOptions, ProjectManifest, SourceAsset } from "../../src/shared/domain";
 import { FilmClock } from "../../src/renderer/film/film-clock";
 import { buildTimelineOverview, clipIndexAt, filmTimeOf } from "../../src/renderer/film/film-model";
 import { ConcatTimeline } from "../../src/renderer/workspace/ConcatTimeline";
@@ -87,11 +87,38 @@ describe("buildTimelineOverview music placement", () => {
   it("draws the music where the chosen output settings will play it", () => {
     // Both scopes: one continuous mix from the start of the output.
     expect(bgm({ prependIntro: true })).toEqual([[0, 20_000]]);
-    expect(bgm({ prependIntro: true, mainBgmScopes: { intro: false, main: true } })).toEqual([[4000, 24_000]]);
+    expect(bgm({ prependIntro: true, mainBgmScopes: { intro: false, main: true } })).toEqual([[7000, 27_000]]);
     expect(bgm({ prependIntro: true, mainBgmScopes: { intro: true, main: false } })).toEqual([[0, 4000]]);
     expect(bgm({ prependIntro: true, mainBgmScopes: { intro: false, main: false } })).toEqual([]);
     // The intro is not part of this output, so the music starts with the main film.
-    expect(bgm({ prependIntro: false })).toEqual([[4000, 24_000]]);
+    expect(bgm({ prependIntro: false })).toEqual([[0, 20_000]]);
+    expect(bgm({ prependIntro: false, mainBgmScopes: { intro: true, main: false } })).toEqual([]);
+  });
+});
+
+describe("buildTimelineOverview start card", () => {
+  const card = { line1: "漫步", line2: "開始", durationSeconds: 5 } as MainStartCardOptions;
+  const film = (transitionStyle: MainStartCardOptions["transitionStyle"], prependIntro = true) =>
+    buildTimelineOverview({ ...project, timelineTransitionSeconds: 0.5 } as ProjectManifest, {
+      prependIntro,
+      mainStartCard: { ...card, transitionStyle },
+    });
+
+  it("adds the page the output puts between intro and main film, and moves everything after it", () => {
+    const faded = film("DISSOLVE");
+    expect(faded.startCard).toMatchObject({ startMs: 3500, endMs: 8500, textLines: ["漫步", "開始"] });
+    expect(faded.main[0].startMs).toBe(8000);
+    expect(faded.totalMs).toBe(faded.main.at(-1)?.endMs);
+    expect(faded.cues.find((cue) => cue.key === "c1")?.startMs).toBe(9000);
+    expect(film("HARD_CUT").main[0].startMs).toBe(9000);
+  });
+
+  it("leaves the intro out when the output does", () => {
+    const model = film("DISSOLVE", false);
+    expect(model.intro).toEqual([]);
+    expect(model.startCard).toBeUndefined();
+    expect(model.main[0].startMs).toBe(0);
+    expect(model.cues.some((cue) => cue.key === "c3")).toBe(false);
   });
 });
 

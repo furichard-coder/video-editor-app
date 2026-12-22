@@ -12,6 +12,13 @@ interface ClipRangeControlProps {
   onCommit?: (range: PreviewRange) => void;
 }
 
+/** Moves one end of a clip; the ends never come closer than `minGap`. */
+export function moveEdge(range: PreviewRange, edge: "IN" | "OUT", valueMs: number, minGap: number): PreviewRange {
+  return edge === "IN"
+    ? { inMs: Math.min(valueMs, range.outMs - minGap), outMs: range.outMs }
+    : { inMs: range.inMs, outMs: Math.max(valueMs, range.inMs + minGap) };
+}
+
 export function ClipRangeControl({
   durationMs,
   range,
@@ -22,12 +29,6 @@ export function ClipRangeControl({
   onCommit,
 }: ClipRangeControlProps) {
   const minGap = minimumRangeMs ?? Math.min(1_000, Math.max(100, durationMs / 10));
-  const changeIn = (value: number) => {
-    onChange({ inMs: Math.min(value, range.outMs - minGap), outMs: range.outMs }, "IN");
-  };
-  const changeOut = (value: number) => {
-    onChange({ inMs: range.inMs, outMs: Math.max(value, range.inMs + minGap) }, "OUT");
-  };
 
   return (
     <div className={`clip-range ${compact ? "is-compact" : ""}`}>
@@ -50,8 +51,8 @@ export function ClipRangeControl({
           startMs={range.inMs}
           endMs={range.outMs}
           maxMs={durationMs}
-          onStartChange={(value) => changeIn(value)}
-          onEndChange={(value) => changeOut(value)}
+          onStartChange={(value) => onChange(moveEdge(range, "IN", value, minGap), "IN")}
+          onEndChange={(value) => onChange(moveEdge(range, "OUT", value, minGap), "OUT")}
           onComplete={() => onCommit?.(range)}
         />
       )}
@@ -67,19 +68,17 @@ export function DualRange({
   range,
   minGap = Math.min(1_000, Math.max(100, durationMs / 10)),
   label = "片段",
+  tabIndex,
   onChange,
   onCommit,
 }: Pick<ClipRangeControlProps, "durationMs" | "range" | "onChange" | "onCommit"> & {
   minGap?: number;
   label?: string;
+  tabIndex?: number;
 }) {
   const safeDuration = Math.max(durationMs, minGap);
   const inPercent = (range.inMs / safeDuration) * 100;
   const outPercent = (range.outMs / safeDuration) * 100;
-  const changeIn = (value: number) =>
-    onChange({ inMs: Math.min(value, range.outMs - minGap), outMs: range.outMs }, "IN");
-  const changeOut = (value: number) =>
-    onChange({ inMs: range.inMs, outMs: Math.max(value, range.inMs + minGap) }, "OUT");
   return (
     <div
       className="dual-range"
@@ -90,11 +89,12 @@ export function DualRange({
       <input
         aria-label={`${label}起點`}
         type="range"
+        tabIndex={tabIndex}
         min={0}
         max={safeDuration}
         step={100}
         value={range.inMs}
-        onChange={(event) => changeIn(Number(event.target.value))}
+        onChange={(event) => onChange(moveEdge(range, "IN", Number(event.target.value), minGap), "IN")}
         onPointerUp={() => onCommit?.(range)}
         onKeyUp={() => onCommit?.(range)}
         onBlur={() => onCommit?.(range)}
@@ -102,11 +102,12 @@ export function DualRange({
       <input
         aria-label={`${label}停止點`}
         type="range"
+        tabIndex={tabIndex}
         min={0}
         max={safeDuration}
         step={100}
         value={range.outMs}
-        onChange={(event) => changeOut(Number(event.target.value))}
+        onChange={(event) => onChange(moveEdge(range, "OUT", Number(event.target.value), minGap), "OUT")}
         onPointerUp={() => onCommit?.(range)}
         onKeyUp={() => onCommit?.(range)}
         onBlur={() => onCommit?.(range)}

@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, randomUUID, verify } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -12,16 +12,13 @@ import {
   type PortableInstallAdapter,
   type PreparedPortableVersion,
 } from "./portable-update-install";
+import { APP_PACKAGE, COMPLETE_PACKAGE, type PortableManifest, verifyPortableManifest } from "./portable-manifest";
 import { compareVersions, versionParts } from "./version-number";
 
 const REPOSITORY = "waydefu/video-editor-app";
 const RELEASES = `https://github.com/${REPOSITORY}/releases`;
 const API = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
-const ARCHIVE = "scenerywalker-portable-win-x64.zip";
-/** Only the app itself, for installations whose other files did not change. */
-const APP_ARCHIVE = "scenerywalker-portable-app-win-x64.asar";
 const MANIFEST = "scenerywalker-portable-update.json";
-const MAX_ARCHIVE_BYTES = 1024 ** 3;
 const MAX_METADATA_BYTES = 256 * 1024;
 const ALLOWED_HOSTS = new Set([
   "api.github.com",
@@ -30,15 +27,6 @@ const ALLOWED_HOSTS = new Set([
   "objects.githubusercontent.com",
 ]);
 
-export interface PortableManifest {
-  schemaVersion: 1;
-  version: string;
-  file: string;
-  bytes: number;
-  sha256: string;
-  app?: { file: string; bytes: number; sha256: string; runtimeHash: string };
-}
-
 interface Staged {
   filePath: string;
   bytes: number;
@@ -46,35 +34,6 @@ interface Staged {
   manifest: PortableManifest;
   /** The download is only the app itself. */
   appOnly: boolean;
-}
-
-const isFileInfo = (info: { file: string; bytes: number; sha256: string }, name: string) =>
-  info.file === name &&
-  Number.isSafeInteger(info.bytes) &&
-  info.bytes > 0 &&
-  info.bytes <= MAX_ARCHIVE_BYTES &&
-  typeof info.sha256 === "string" &&
-  /^[a-f0-9]{64}$/.test(info.sha256);
-
-export function verifyPortableManifest(raw: string, publicKey: string, expectedVersion: string): PortableManifest {
-  const envelope = JSON.parse(raw) as { payload?: unknown; signature?: unknown };
-  if (typeof envelope.payload !== "string" || typeof envelope.signature !== "string")
-    throw new Error("更新簽章格式無效。");
-  const payload = Buffer.from(envelope.payload, "base64");
-  const signature = Buffer.from(envelope.signature, "base64");
-  const key = createPublicKey(publicKey);
-  if (key.asymmetricKeyType !== "ed25519" || signature.length !== 64 || !verify(null, payload, key, signature))
-    throw new Error("更新簽章驗證失敗。");
-  const manifest = JSON.parse(payload.toString("utf8")) as PortableManifest;
-  if (
-    manifest.schemaVersion !== 1 ||
-    manifest.version !== expectedVersion ||
-    !isFileInfo(manifest, ARCHIVE) ||
-    (manifest.app !== undefined && !isFileInfo(manifest.app, APP_ARCHIVE))
-  )
-    throw new Error("更新資訊與預期版本不符。");
-  versionParts(manifest.version);
-  return manifest;
 }
 
 function assetUrl(version: string, name: string): string {
@@ -158,6 +117,10 @@ export class PortableUpdateService {
     return { state, currentVersion: this.currentVersion, latestVersion: version, message };
   }
 
+  private ready(message: string, { manifest, appOnly }: Staged): AppUpdateStatus {
+    return { ...this.result("READY", message, manifest.version), ...(appOnly ? {} : { completePackage: true }) };
+  }
+
   /** Whether this installation needs only the new app, not Electron and the bundled files again. */
   private async appIsEnough(manifest: PortableManifest): Promise<boolean> {
     if (!manifest.app || !this.installed) return false;
@@ -181,7 +144,7 @@ export class PortableUpdateService {
     if (compareVersions(version, this.currentVersion) <= 0)
       return { status: this.result("CURRENT", "目前已是最新正式版本。", version) };
     const names = release.assets?.map((asset) => asset.name) ?? [];
-    if (!names.includes(ARCHIVE) || !names.includes(MANIFEST))
+    if (!names.includes(COMPLETE_PACKAGE) || !names.includes(MANIFEST))
       return { status: this.result("MANUAL", "新版尚未提供已簽署的 Windows 可攜套件。", version) };
     const publicKey = await readFile(this.publicKeyPath, "utf8").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
@@ -193,7 +156,7 @@ export class PortableUpdateService {
     }
     const raw = await metadata(await getResponse(this.fetcher, assetUrl(version, MANIFEST), 30_000));
     const manifest = verifyPortableManifest(raw, publicKey, version);
-    const appOnly = names.includes(APP_ARCHIVE) && (await this.appIsEnough(manifest));
+    const appOnly = names.includes(APP_PACKAGE) && (await this.appIsEnough(manifest));
     const megabytes = Math.max(1, Math.round((appOnly ? manifest.app!.bytes : manifest.bytes) / 1024 ** 2));
     const message = `有新版可以更新，需要下載約 ${megabytes} MB。`;
     return { status: this.result("AVAILABLE", message, version), manifest, appOnly };
@@ -252,8 +215,8 @@ export class PortableUpdateService {
         const message =
           newer && compareVersions(newer, staged.manifest.version) > 0
             ? `已驗證 v${staged.manifest.version} 更新套件可準備；已發現較新的 v${newer}，目前仍保留已驗證的套件。`
-            : "更新套件已下載及驗證，可在完成工作後手動切換。";
-        return this.remember(this.result("READY", message, staged.manifest.version));
+            : "更新套件已下載及驗證，可在完成工作後準備新版。";
+        return this.remember(this.ready(message, staged));
       }
       this.staged = undefined;
       await rm(staged.filePath, { force: true }).catch(() => undefined);
@@ -281,7 +244,7 @@ export class PortableUpdateService {
       const existing = await stat(filePath).catch(() => undefined);
       if (existing?.isFile() && existing.size === size && (await fileDigest(filePath)) === sha256) {
         this.staged = next;
-        return this.remember(this.result("READY", "已驗證更新套件，可在完成工作後手動切換。", manifest.version));
+        return this.remember(this.ready("已驗證更新套件，可在完成工作後準備新版。", next));
       }
       partial = `${filePath}.${randomUUID()}.partial`;
       const response = await getResponse(this.fetcher, assetUrl(manifest.version, asset), 20 * 60_000);
@@ -302,7 +265,7 @@ export class PortableUpdateService {
       }
       await finalizePartialOutput(partial, filePath);
       this.staged = next;
-      return this.remember(this.result("READY", "更新套件已下載及驗證，可在完成工作後手動切換。", manifest.version));
+      return this.remember(this.ready("更新套件已下載及驗證，可在完成工作後準備新版。", next));
     } finally {
       if (partial) await rm(partial, { force: true }).catch(() => undefined);
       this.busy = false;
@@ -331,9 +294,11 @@ export class PortableUpdateService {
         this.adapter,
         appOnly ? this.installed : undefined,
       );
-      this.canOpenPage = this.installed
-        ? await onlyPageDiffers(appArchive(this.installed), appArchive(prepared.directory)).catch(() => false)
-        : false;
+      // Other bundled files (FFmpeg, for example) may also be new in a complete package; those need a restart.
+      this.canOpenPage =
+        appOnly && this.installed
+          ? await onlyPageDiffers(appArchive(this.installed), appArchive(prepared.directory)).catch(() => false)
+          : false;
       this.prepared = prepared;
       return this.remember(this.preparedStatus(prepared));
     } finally {

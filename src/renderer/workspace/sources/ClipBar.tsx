@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { SplitSquareHorizontal } from "lucide-react";
-import { DEFAULT_IMAGE_DURATION_MS, type ProjectManifest, type SourceAsset } from "../../../shared/domain";
+import {
+  DEFAULT_IMAGE_DURATION_MS,
+  IMAGE_DURATION_CHOICES_SECONDS,
+  type ProjectManifest,
+  type SourceAsset,
+} from "../../../shared/domain";
 import { retainedDurationMs } from "../../../shared/editing-rules";
-import { DualRange } from "../../components/ClipRangeControl";
+import { DualRange, moveEdge } from "../../components/ClipRangeControl";
 import { formatMinuteSecondInput, parseMinuteSecondInput } from "../../format";
+import { FrameAt } from "../../film/FrameAt";
 import type { FilmClock } from "../../film/film-clock";
 import { shortcutKey } from "../../film/shortcuts";
 import { useProxyUrl } from "../../film/media-urls";
@@ -23,26 +29,6 @@ import type { ClipEditing } from "./useClipEditing";
 
 const STEP_MS = 100;
 
-/** A still from the preview copy, so the picture shows exactly where the clip starts or ends. */
-function Frame({ url, atMs }: { url?: string; atMs: number }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.currentTime = atMs / 1000;
-  }, [atMs, url]);
-  return url ? (
-    <video
-      ref={ref}
-      src={url}
-      muted
-      playsInline
-      preload="auto"
-      onLoadedMetadata={(event) => {
-        event.currentTarget.currentTime = atMs / 1000;
-      }}
-    />
-  ) : null;
-}
-
 /** Type a time like 1:05.3; Enter or leaving the field applies it, Esc puts the old value back. */
 function EdgeTime({ label, valueMs, onCommit }: { label: string; valueMs: number; onCommit(valueMs: number): void }) {
   const shown = formatMinuteSecondInput(valueMs);
@@ -55,7 +41,11 @@ function EdgeTime({ label, valueMs, onCommit }: { label: string; valueMs: number
       ? Number(typed.replace(",", ".")) * 1000
       : parseMinuteSecondInput(typed);
     if (parsed === undefined) setText(shown);
-    else if (text !== shown) onCommit(parsed);
+    else if (text !== shown) {
+      onCommit(parsed);
+      // The clip decides what is possible; its new time then replaces this one.
+      setText(shown);
+    }
   };
   return (
     <input
@@ -155,10 +145,7 @@ export function ClipBar({
   const setEdge = (edge: "IN" | "OUT", valueMs: number) => {
     if (!range || !durationMs || valueMs < 0) return;
     const value = Math.round(Math.max(0, Math.min(durationMs, valueMs)));
-    const next =
-      edge === "IN"
-        ? { inMs: Math.min(value, range.outMs - STEP_MS), outMs: range.outMs }
-        : { inMs: range.inMs, outMs: Math.max(value, range.inMs + STEP_MS) };
+    const next = moveEdge(range, edge, value, STEP_MS);
     editing.updateRange(next, edge);
     void editing.commitRange(next);
   };
@@ -189,7 +176,7 @@ export function ClipBar({
         aria-label={`看「${label}」的畫面`}
         onClick={() => clock.showFrame({ assetId: asset.id, sourceMs: kind === "IN" ? valueMs : valueMs - STEP_MS })}
       >
-        <Frame url={url} atMs={kind === "IN" ? valueMs : Math.max(0, valueMs - STEP_MS)} />
+        <FrameAt url={url} atMs={kind === "IN" ? valueMs : Math.max(0, valueMs - STEP_MS)} />
       </button>
       <div>
         <span>{label}</span>
@@ -237,24 +224,26 @@ export function ClipBar({
         </p>
       )}
       <div className="clip-bar__row">
-        {isVideo && range ? (
-          <>
-            {edge("IN", "從這裡開始", range.inMs)}
-            {edge("OUT", "到這裡結束", range.outMs)}
-            <button
-              className={`clip-tool ${trimming ? "is-on" : ""}`}
-              type="button"
-              aria-pressed={trimming}
-              title="拉兩個把手，剪掉開頭和結尾"
-              onClick={() => setTrimming((value) => !value)}
-            >
-              <IconScissors />
-              {trimming ? "完成" : "剪頭尾"}
-            </button>
-          </>
+        {isVideo ? (
+          range && (
+            <>
+              {edge("IN", "從這裡開始", range.inMs)}
+              {edge("OUT", "到這裡結束", range.outMs)}
+              <button
+                className={`clip-tool ${trimming ? "is-on" : ""}`}
+                type="button"
+                aria-pressed={trimming}
+                title="拉兩個把手，剪掉開頭和結尾"
+                onClick={() => setTrimming((value) => !value)}
+              >
+                <IconScissors />
+                {trimming ? "完成" : "剪頭尾"}
+              </button>
+            </>
+          )
         ) : (
           <div className="clip-bar__seconds" role="group" aria-label="照片顯示時間">
-            {[3, 4, 5, 6, 7].map((seconds) => (
+            {IMAGE_DURATION_CHOICES_SECONDS.map((seconds) => (
               <button
                 key={seconds}
                 type="button"

@@ -1,5 +1,5 @@
 /*
- * Window shell: top bar (48px, one row), step bar, menus.
+ * Window shell: top bar (48px, one row), menus.
  * Page gutter (outer margin) is 16 / 24 / 32px at 980-1279 / 1280-1919 / >=1920px
  * and is shared by the top bar and the page content.
  */
@@ -396,23 +396,4 @@
   font-size: var(--fs-xs);
   font-weight: 760;
   white-space: nowrap;
-}
-.bilibili-upload-button,
-.tiktok-upload-button {
-  cursor: pointer;
-}
-.bilibili-upload-button {
-  color: #f4fbff;
-  border: 1px solid rgba(0, 174, 236, 0.5);
-  background: rgba(0, 174, 236, 0.18);
-}
-.tiktok-upload-button {
-  color: #fff;
-  border: 1px solid rgba(37, 244, 238, 0.42);
-  background: linear-gradient(135deg, rgba(37, 244, 238, 0.14), rgba(254, 44, 85, 0.17));
-}
-.bilibili-upload-button:disabled,
-.tiktok-upload-button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }

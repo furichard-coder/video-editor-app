@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import type { RemoteControlStatus, RemoteRenderSnapshot } from "../../shared/domain";
 import { REMOTE_CSS, REMOTE_HTML, REMOTE_JS } from "./remote-control-ui";
 import { REMOTE_EDIT_CSS, REMOTE_EDIT_JS } from "./remote-edit-ui";
-import { assertPhoneCommand, pictureRequest, servePicture, withoutLocalPaths, type PhoneBackend } from "./remote-phone";
+import { pictureRequest, servePicture, withoutLocalPaths, type PhoneBackend } from "./remote-phone";
 import type { RememberedPhones } from "./remote-sessions";
 import { redactLocalPaths, type RenderCommandState } from "./render-command-state";
 
@@ -62,7 +62,7 @@ function normalizeAddress(value?: string): string {
 }
 
 /** 100.64.0.0/10: the address a computer or phone has on its private, encrypted Tailscale network. */
-export function isTailscaleAddress(value?: string): boolean {
+function isTailscaleAddress(value?: string): boolean {
   const match = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(normalizeAddress(value));
   return Boolean(match && Number(match[1]) >= 64 && Number(match[1]) <= 127);
 }
@@ -194,6 +194,7 @@ export class RemoteControlServer {
   private remember = false;
   private wantedAddresses = "";
   private addressTimer?: ReturnType<typeof setInterval>;
+  private retryTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly renderState: RenderCommandState,
@@ -206,9 +207,9 @@ export class RemoteControlServer {
   }
 
   /** Tells every connected phone that the project changed, whoever changed it. */
-  projectChanged(version: string): void {
+  projectChanged(updatedAt: string): void {
     for (const client of this.clients.keys())
-      this.writeEvent(client, `event: project\ndata:${JSON.stringify({ version })}\n\n`);
+      this.writeEvent(client, `event: project\ndata:${JSON.stringify({ updatedAt })}\n\n`);
   }
 
   /**
@@ -219,6 +220,7 @@ export class RemoteControlServer {
     return this.serialize(async () => {
       if (remember !== this.remember) {
         const running = Boolean(this.server);
+        this.cancelRetry();
         if (running) await this.stopNow();
         this.remember = remember;
         if (!remember) await this.rememberedPhones?.save([]);
@@ -246,8 +248,34 @@ export class RemoteControlServer {
       const sessions = [...this.sessions];
       await this.stopNow();
       for (const [key, session] of sessions) this.sessions.set(key, session);
+      await this.startOrRetry(port);
+    });
+  }
+
+  /** Starts without a person watching: when the network is not ready yet, it tries again until someone turns it off. */
+  startInBackground(): Promise<void> {
+    return this.serialize(() => this.startOrRetry());
+  }
+
+  private async startOrRetry(port?: number): Promise<void> {
+    try {
       await this.startNow(port);
-    }).catch((error: unknown) => console.error("[remote-control]", error));
+    } catch (error) {
+      console.error("[remote-control]", error);
+      clearTimeout(this.retryTimer);
+      this.retryTimer = setTimeout(() => {
+        void this.serialize(async () => {
+          // Turned off, or started by hand, in the meantime.
+          if (this.retryTimer) await this.startOrRetry(port);
+        });
+      }, ADDRESS_CHECK_MS);
+      this.retryTimer.unref();
+    }
+  }
+
+  private cancelRetry(): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
   }
 
   setStatusListener(listener: (status: RemoteControlStatus) => void): void {
@@ -311,6 +339,7 @@ export class RemoteControlServer {
       await this.rotatePairingNow();
       this.addressTimer = setInterval(() => this.refreshAddresses(), ADDRESS_CHECK_MS);
       this.addressTimer.unref();
+      this.cancelRetry();
       return this.status();
     } catch (error) {
       // A failed bind or QR setup must not leave a phantom "enabled" server.
@@ -331,6 +360,7 @@ export class RemoteControlServer {
 
   private async stopNow(): Promise<RemoteControlStatus> {
     this.generation += 1;
+    this.cancelRetry();
     clearInterval(this.addressTimer);
     this.addressTimer = undefined;
     this.unsubscribe?.();
@@ -576,7 +606,7 @@ export class RemoteControlServer {
           json(response, 401, { error: "遠端控制授權已失效，請重新掃描 QR Code。" });
           return;
         }
-        assertPhoneCommand(body.command);
+        if (typeof body.command !== "string") throw new Error("沒有這個指令。");
         json(response, 200, { result: withoutLocalPaths(await this.phone.run(body.command, body.args ?? {})) });
         return;
       }
@@ -603,7 +633,7 @@ export class RemoteControlServer {
           if (!this.sessionValid(authenticatedSession)) response.end();
           else {
             // A phone that only watches the progress sends no requests; its open stream still counts as in use.
-            // The 8-hour limit applies regardless.
+            // The sign-in still ends at its fixed time.
             authenticatedSession.lastSeenAt = Date.now();
             this.writeEvent(response, ": keepalive\n\n");
           }

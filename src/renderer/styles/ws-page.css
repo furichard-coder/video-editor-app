@@ -77,7 +77,7 @@
   margin: 0;
 }
 .ws-unsaved {
-  color: var(--warning, #f5a524);
+  color: var(--warning);
   font-weight: 600;
 }
 .ws-page__aside {
@@ -252,13 +252,13 @@
   border-radius: 2px;
 }
 .ctl-cue.is-confirmed {
-  background-color: rgba(63, 207, 142, 0.55);
+  background-color: color-mix(in srgb, var(--success) 55%, transparent);
 }
 .ctl-cue.is-draft {
-  background-color: rgba(245, 165, 36, 0.75);
+  background-color: color-mix(in srgb, var(--warning) 75%, transparent);
 }
 .ctl-cue.is-rejected {
-  background-color: rgba(255, 122, 112, 0.55);
+  background-color: color-mix(in srgb, var(--danger-text) 55%, transparent);
 }
 .ctl-add {
   position: sticky;
