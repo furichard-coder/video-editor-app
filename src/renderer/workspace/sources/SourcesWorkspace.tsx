@@ -141,6 +141,7 @@ function SelectedClip({
               props.project.timelineOrder.length + props.project.pendingAssetIds.length - 1,
             )}
             insertionOccurrenceCount={insertionData?.occurrences ?? 0}
+            photoSoundDelayMs={props.project.photoSoundDelayMs}
             outputRanges={props.outputRangesByAsset.get(asset.id)}
             outputRangeScopeLabel={
               props.gridOutputIncludeIntro

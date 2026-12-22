@@ -125,6 +125,7 @@ const api: AppApi & {
   setRemoteControlRemember: (remember: boolean) => invoke("remote-control:set-remember", remember),
   getPostSuccessPowerStatus: () => invoke("power-action:get-status"),
   cancelPostSuccessPower: () => invoke("power-action:cancel"),
+  dismissPostSuccessPower: () => invoke("power-action:dismiss"),
   getVoiceModelStatus: () => invoke("voice-model:get-status"),
   installVoiceModel: () => invoke("voice-model:install"),
   onPostSuccessPowerStatus: (callback: (status: PostSuccessPowerStatus) => void) =>
@@ -175,6 +176,7 @@ const api: AppApi & {
   setPreviewRange: (assetId, range) => invoke("source:set-preview-range", assetId, range.inMs, range.outMs),
   setImageDuration: (assetId: string, durationMs: number) => invoke("source:set-image-duration", assetId, durationMs),
   setPhotoSoundEnabled: (assetId: string, enabled: boolean) => invoke("source:set-photo-sound", assetId, enabled),
+  setPhotoSoundDelay: (delayMs: number) => invoke("project:set-photo-sound-delay", delayMs),
   getPhotoSoundState: () => invoke("photo-sound:get-state"),
   choosePhotoSound: () => invoke("photo-sound:choose"),
   useDefaultPhotoSound: () => invoke("photo-sound:use-default"),

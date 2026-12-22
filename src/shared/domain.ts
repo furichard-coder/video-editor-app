@@ -711,6 +711,9 @@ export interface InsertionAudioSettings {
   loopCrossfadeMs: number;
 }
 
+/** Longest wait between a photo starting to appear and its camera sound. */
+export const MAX_PHOTO_SOUND_DELAY_MS = 1_500;
+
 export type InsertionAudioScope = "INTRO" | "MAIN";
 
 export interface InsertionAudioPlanItem {
@@ -729,6 +732,8 @@ export interface InsertionAudioPlanItem {
   sfxEnabled: boolean;
   sfxName?: string;
   sfxVolumePercent?: number;
+  /** How long after `timelineStartMs` the photo sound starts; absent when it starts at once. */
+  sfxDelayMs?: number;
   bgmEnabled: boolean;
   bgmTrackId?: string;
   bgmTrackIndex?: number;
@@ -1308,6 +1313,8 @@ export interface ProjectManifest {
   mediaInsertions: MediaInsertion[];
   mainStartCue: MainStartCueSettings;
   photoSoundEffect: PhotoSoundEffectConfig;
+  /** The camera sound of every photo starts this long after the photo starts to appear; absent means at once. */
+  photoSoundDelayMs?: number;
   bgmTracks: BgmTrack[];
   recentBgmRemovals?: RemovedBgmTrack[];
   sourceAudioVolumePercent?: number;
@@ -2605,6 +2612,7 @@ export interface AppApi {
   setPreviewRange(assetId: string, range: PreviewRange): Promise<PreviewRangeUpdateResult>;
   setImageDuration(assetId: string, durationMs: number): Promise<ImageDurationUpdateResult>;
   setPhotoSoundEnabled(assetId: string, enabled: boolean): Promise<ProjectManifest>;
+  setPhotoSoundDelay(delayMs: number): Promise<ProjectManifest>;
   getPhotoSoundState(): Promise<PhotoSoundState>;
   /** Opens a file dialog; null when the user cancels it. */
   choosePhotoSound(): Promise<PhotoSoundState | null>;
@@ -2678,6 +2686,7 @@ export interface AppApi {
   setRemoteControlRemember?(remember: boolean): Promise<RemoteControlStatus>;
   getPostSuccessPowerStatus?(): Promise<PostSuccessPowerStatus>;
   cancelPostSuccessPower?(): Promise<PostSuccessPowerStatus>;
+  dismissPostSuccessPower?(): Promise<PostSuccessPowerStatus>;
   getVoiceModelStatus?(): Promise<VoiceModelStatus>;
   /** Starts the download and returns at once; ask for the status to follow it. */
   installVoiceModel?(): Promise<VoiceModelStatus>;

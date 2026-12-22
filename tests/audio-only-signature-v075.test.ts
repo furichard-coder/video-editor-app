@@ -115,6 +115,18 @@ describe("v0.75 audio-only checkpoint signatures", () => {
     expect(photoSoundKey(withPhoto, { path: "shutter", sha256: DUNES_SHUTTER_EFFECT_SHA256 })).toEqual({});
   });
 
+  it("keeps the picture when the camera sound is delayed", () => {
+    const base = pictureBaseRenderSignature(project, request);
+    expect(pictureBaseRenderSignature({ ...project, photoSoundDelayMs: 500 }, request)).toBe(base);
+    const at = (timelineStartMs: number) =>
+      finalInsertionAudioSignature(
+        base,
+        { ...plan, sfxEvents: [{ source: "PACKAGED_SHUTTER", timelineStartMs }] } as unknown as InsertionAudioPlan,
+        request,
+      );
+    expect(at(500)).not.toBe(at(0));
+  });
+
   it("does not re-key picture media when only TEMP location or storage estimates change", () => {
     const original = pictureBaseRenderSignature(project, {
       ...request,

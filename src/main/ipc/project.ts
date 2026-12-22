@@ -287,6 +287,9 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   ipcMain.handleProject("source:set-photo-sound", (_event, assetId: string, enabled: boolean) =>
     store.setPhotoSoundEnabled(assetId, enabled),
   );
+  ipcMain.handleProject("project:set-photo-sound-delay", (_event, delayMs: number) =>
+    store.setPhotoSoundDelay(delayMs),
+  );
   ipcMain.handle("photo-sound:get-state", () => photoSound.state());
   ipcMain.handle("photo-sound:choose", async (event) => {
     const picked = await pickPhotoSound(event);

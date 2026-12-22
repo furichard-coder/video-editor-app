@@ -275,6 +275,7 @@ describe("canonical insertion audio FFmpeg mix", () => {
     expect(plan.expectedDurationMs).toBe(1_700);
     expect(plan.filterGraph.match(/acrossfade=d=0\.1:c1=tri:c2=tri/g)?.length).toBeGreaterThanOrEqual(3);
     expect(plan.filterGraph).toContain("[sfx0]");
+    expect(plan.filterGraph).toContain("adelay=850:all=1");
     expect(plan.filterGraph).toContain("amix=inputs=3");
     expect(plan.filterGraph).toContain("alimiter=limit=0.95");
   });
