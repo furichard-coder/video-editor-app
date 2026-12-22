@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -50,11 +51,28 @@ const SUBTITLE_POSITIONS = new Set<SubtitleRenderPosition>(["TOP", "MIDDLE", "BO
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const MAIN_START_TRANSITIONS = new Set<MainStartCardTransition>(["DISSOLVE", "FADE_BLACK", "HARD_CUT"]);
 
-function defaultRenderTempLocations(): RenderTempLocationConfig[] {
+const WORK_DRIVE_TEMP = "E:\\temp\\SceneryWalker";
+
+/** A separate work drive E: is used when the computer has one; otherwise everything goes to the system TEMP. */
+export function defaultRenderTempLocations(
+  primaryPath: string | undefined = existsSync("E:\\") ? WORK_DRIVE_TEMP : undefined,
+): RenderTempLocationConfig[] {
+  const systemTemp = path.join(os.tmpdir(), "SceneryWalker");
+  if (!primaryPath)
+    return [
+      {
+        id: "primary",
+        path: systemTemp,
+        role: "PRIMARY",
+        enabled: true,
+        allowFallback: true,
+        reserveBytes: 2 * 1024 ** 3,
+      },
+    ];
   return [
     {
       id: "primary",
-      path: "E:\\temp\\SceneryWalker",
+      path: primaryPath,
       role: "PRIMARY",
       enabled: true,
       allowFallback: true,
@@ -62,7 +80,7 @@ function defaultRenderTempLocations(): RenderTempLocationConfig[] {
     },
     {
       id: "fallback",
-      path: path.join(os.tmpdir(), "SceneryWalker"),
+      path: systemTemp,
       role: "FALLBACK",
       enabled: true,
       allowFallback: true,
@@ -115,10 +133,9 @@ function sanitizeTempLocations(value: unknown, legacyPrimaryPath?: string): Rend
     });
   }
   if (!locations.length) {
-    const fallback = defaultRenderTempLocations();
-    if (legacyPrimaryPath && path.isAbsolute(legacyPrimaryPath) && isLocalAbsolutePath(legacyPrimaryPath))
-      fallback[0]!.path = path.resolve(legacyPrimaryPath);
-    return fallback;
+    return legacyPrimaryPath && path.isAbsolute(legacyPrimaryPath) && isLocalAbsolutePath(legacyPrimaryPath)
+      ? defaultRenderTempLocations(path.resolve(legacyPrimaryPath))
+      : defaultRenderTempLocations();
   }
   if (
     legacyPrimaryPath &&
@@ -144,7 +161,12 @@ function validateTempLocations(locations: unknown): RenderTempLocationConfig[] {
   if (!Array.isArray(locations) || locations.length < 1 || locations.length > 8)
     throw new Error("Render TEMP 位置數量無效。");
   const normalized = sanitizeTempLocations(locations);
-  if (normalized.length !== locations.length) throw new Error("Render TEMP 位置格式或路徑無效。");
+  // Invalid entries are dropped, and with none left the defaults come back: compare what was asked for, not a count.
+  if (
+    normalized.length !== locations.length ||
+    normalized.some((item, index) => item.path !== path.resolve(String(locations[index]?.path)))
+  )
+    throw new Error("Render TEMP 位置格式或路徑無效。");
   if (normalized.filter((item) => item.role === "PRIMARY").length !== 1)
     throw new Error("必須指定一個主要 TEMP 磁碟。");
   if (new Set(normalized.map((item) => item.id)).size !== normalized.length)

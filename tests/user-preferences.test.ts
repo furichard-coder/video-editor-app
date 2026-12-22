@@ -1,8 +1,13 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { UserPreferencesStore, sanitizePostSuccessPowerPreference } from "../src/main/services/user-preferences";
+import {
+  UserPreferencesStore,
+  defaultRenderTempLocations,
+  sanitizePostSuccessPowerPreference,
+} from "../src/main/services/user-preferences";
 
 const roots: string[] = [];
 async function root(): Promise<string> {
@@ -15,14 +20,21 @@ afterEach(async () => {
 });
 
 describe("user preferences", () => {
+  it("uses the work drive for TEMP only when there is one", () => {
+    const systemTemp = path.join(os.tmpdir(), "SceneryWalker");
+    expect(defaultRenderTempLocations("E:\\temp\\SceneryWalker")).toMatchObject([
+      { role: "PRIMARY", path: "E:\\temp\\SceneryWalker", enabled: true },
+      { role: "FALLBACK", path: systemTemp, allowFallback: true, enabled: true },
+    ]);
+    if (!existsSync("E:\\"))
+      expect(defaultRenderTempLocations()).toMatchObject([{ role: "PRIMARY", path: systemTemp, enabled: true }]);
+  });
+
   it("defaults new renders to high-speed H.264 QSV, watermark on and Chrome drag-and-drop handoff", async () => {
     const store = new UserPreferencesStore(await root());
     await store.initialize();
     expect(store.snapshot().renderDefaults).toMatchObject({
-      tempLocations: [
-        { role: "PRIMARY", path: "E:\\temp\\SceneryWalker", enabled: true },
-        { role: "FALLBACK", path: path.join(os.tmpdir(), "SceneryWalker"), allowFallback: true, enabled: true },
-      ],
+      tempLocations: defaultRenderTempLocations(),
       tempLocationSelection: "AUTO",
       videoCodec: "H264_QSV",
       includeWatermark: true,

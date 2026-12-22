@@ -436,6 +436,8 @@ describe("concat preview filter plan", () => {
         renderTemporaryFolder: temp,
         tempLocations: [{ id: "primary", path: temp, role: "PRIMARY" as const, enabled: true }],
         runtimePolicy: policy(4 * 1024 ** 3),
+        // An unfinished job of the older intermediate-tree render.
+        segmentedSinglePass: false,
       };
       const cancelAtSecond = async (...args: Parameters<typeof runFfmpegWithProgress>) => {
         if (args[5]?.currentSegment === "片段 2/3") throw new DOMException("轉檔已取消", "AbortError");
@@ -450,7 +452,16 @@ describe("concat preview filter plan", () => {
       await new ConcatRenderService(localStore, localSources, "ffmpeg", async (...args) => {
         stages.push(args[5]?.currentSegment ?? "");
         return runFfmpegWithProgress(...args);
-      }).render({ ...request, outputToken: "cancel-test-2", runtimePolicy: policy(6 * 1024 ** 3) }, output);
+      }).render(
+        {
+          ...request,
+          outputToken: "cancel-test-2",
+          runtimePolicy: policy(6 * 1024 ** 3),
+          // No explicit choice: the job must continue with the renderer that started it.
+          segmentedSinglePass: undefined,
+        },
+        output,
+      );
       expect(stages).not.toContain("片段 1/3");
       expect(stages).toContain("片段 2/3");
       expect((await new MediaProbe().probe(output)).videoCodec).toBe("h264");
@@ -491,6 +502,7 @@ describe("concat preview filter plan", () => {
         purpose: "CONCAT" as const,
         lowMemorySegmented: false,
         renderTemporaryFolder: path.join(resumeRoot, "old-temp"),
+        segmentedSinglePass: false,
         tempLocations: [
           { id: "primary", path: path.join(resumeRoot, "old-temp"), role: "PRIMARY" as const, enabled: true },
         ],
@@ -947,6 +959,7 @@ describe("concat preview integration", () => {
           resolution: "360P",
           videoCodec: "H264",
           lowMemorySegmented: true,
+          segmentedSinglePass: false,
         },
         lowMemoryOutput,
       );
@@ -2569,6 +2582,7 @@ describe("segmented render audio/video sync", () => {
             includeWatermark: false,
             includeBgm: false,
             lowMemorySegmented,
+            segmentedSinglePass: false,
             ...(lowMemorySegmented
               ? {
                   runtimePolicy: {
@@ -2601,6 +2615,113 @@ describe("segmented render audio/video sync", () => {
       segmentedOnsets.forEach((onset, index) => {
         expect(Math.abs(onset - singleOnsets[index]), `beep ${index + 1}`).toBeLessThanOrEqual(5);
       });
+    },
+    120_000,
+  );
+
+  it.runIf(requiresFfmpeg7)(
+    "encodes every frame once by default, and continues a cancelled job with the missing segments only",
+    async () => {
+      const localRoot = path.join(root, "single-pass-resume");
+      const localStore = new ProjectStore(path.join(localRoot, "app-data"));
+      await localStore.initialize();
+      const localSources = new SourceService(localStore, new MediaProbe());
+      const paths = Array.from({ length: 8 }, (_, index) => path.join(localRoot, `clip-${index + 1}.mp4`));
+      // Long enough to hold a cut between two transitions.
+      await runProcess("ffmpeg", [
+        ...["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"],
+        "testsrc2=size=320x240:rate=30:duration=3",
+        ...["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3", "-c:v", "libx264"],
+        ...["-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", paths[0]],
+      ]);
+      await Promise.all(paths.slice(1).map((sourcePath) => copyFile(paths[0], sourcePath)));
+      await localSources.importSelected(paths);
+      await Promise.all(localStore.getProject().sources.map((asset) => localSources.ensureMetadata(asset.id)));
+      const clips = mainRenderSelections(localStore.getProject());
+      const temp = path.join(localRoot, "temp");
+      const request = (outputToken: string, freeRamBytes: number) => ({
+        outputToken,
+        orderedAssetIds: clips.map((clip) => clip.assetId),
+        clipSelections: clips,
+        transitionSeconds: 0.3 as const,
+        resolution: "360P" as const,
+        videoCodec: "H264" as const,
+        purpose: "CONCAT" as const,
+        includeWatermark: false,
+        includeBgm: false,
+        renderTemporaryFolder: temp,
+        tempLocations: [{ id: "primary", path: temp, role: "PRIMARY" as const, enabled: true }],
+        runtimePolicy: {
+          mode: "NORMAL" as const,
+          maxVisualInputsPerStage: 3,
+          initialParallelJobs: 1,
+          maximumParallelJobs: 1,
+          filterComplexThreads: 1,
+          encoderThreads: 1,
+          systemSafetyReserveBytes: 1024 ** 3,
+          renderRamBudgetBytes: freeRamBytes,
+          pauseNewStageBelowAvailableBytes: 1024 ** 2,
+        },
+      });
+      const stageOf = (args: Parameters<typeof runFfmpegWithProgress>) => args[5]?.currentSegment ?? "";
+      const uninterrupted: string[] = [];
+      const reference = path.join(localRoot, "reference.mp4");
+      const whole = await new ConcatRenderService(localStore, localSources, "ffmpeg", async (...args) => {
+        uninterrupted.push(stageOf(args));
+        return runFfmpegWithProgress(...args);
+      }).render(request("whole", 4 * 1024 ** 3), reference);
+      const segmentCount = whole.singlePassSegmentCount!;
+      expect(segmentCount).toBeGreaterThan(2);
+      // One sound pass, each segment once, one join and one final mux: no second picture encode.
+      expect(uninterrupted).toHaveLength(segmentCount + 3);
+
+      // A failure (not a cancel) in the second segment keeps the sound and the first segment.
+      const temporaryNames = async () => (await readdir(temp, { recursive: true })).map(String);
+      const failing = new ConcatRenderService(localStore, localSources, "ffmpeg", async (...args) => {
+        if (stageOf(args).startsWith("分段 2／")) throw new Error("simulated encoder failure");
+        return runFfmpegWithProgress(...args);
+      });
+      // Another resolution, so the finished picture master of the first render does not apply.
+      const retry = (token: string, ram: number) => ({ ...request(token, ram), resolution: "480P" as const });
+      await expect(failing.render(retry("fail", 4 * 1024 ** 3), path.join(localRoot, "failed.mp4"))).rejects.toThrow();
+      expect(await failing.getResumeOffer()).toMatchObject({
+        completedSegmentCount: 2,
+        totalSegmentCount: segmentCount + 1,
+      });
+      expect((await temporaryNames()).filter((name) => /filtergraph|\.partial\./.test(name))).toEqual([]);
+
+      const controller = new AbortController();
+      const cancelling = new ConcatRenderService(localStore, localSources, "ffmpeg", async (...args) => {
+        if (stageOf(args).startsWith("分段 3／")) {
+          controller.abort();
+          throw new DOMException("轉檔已取消", "AbortError");
+        }
+        return runFfmpegWithProgress(...args);
+      });
+      const cancelledPath = path.join(localRoot, "cancelled.mp4");
+      const cancelled = await cancelling.render(retry("cancel", 6 * 1024 ** 3), cancelledPath, controller.signal);
+      expect(cancelled.cancelled).toBe(true);
+      expect(cancelled.resumedSegmentCount).toBe(2);
+      const offer = await cancelling.getResumeOffer();
+      expect(offer).toMatchObject({ completedSegmentCount: 3, totalSegmentCount: segmentCount + 1 });
+
+      const continued: string[] = [];
+      const finished = await new ConcatRenderService(localStore, localSources, "ffmpeg", async (...args) => {
+        continued.push(stageOf(args));
+        return runFfmpegWithProgress(...args);
+      }).resume(offer!.checkpointId, undefined, () => undefined);
+      expect(finished.resumedSegmentCount).toBe(3);
+      expect(continued).toHaveLength(segmentCount);
+      expect(continued.some((stage) => /^分段 [12]／|整條時間軸原音/.test(stage))).toBe(false);
+      const probe = new MediaProbe();
+      const [continuedInfo, referenceInfo] = await Promise.all([
+        probe.probe(finished.outputPath),
+        probe.probe(reference),
+      ]);
+      expect(Math.abs(continuedInfo.durationMs! - referenceInfo.durationMs!)).toBeLessThanOrEqual(40);
+      expect(finished.outputPath).not.toBe(cancelledPath);
+      expect(await cancelling.getResumeOffer()).toBeUndefined();
+      expect((await temporaryNames()).filter((name) => name.includes("single-pass"))).toEqual([]);
     },
     120_000,
   );

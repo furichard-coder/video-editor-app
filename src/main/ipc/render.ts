@@ -30,7 +30,7 @@ import { RenderCommandState } from "../services/render-command-state";
 import { validateRenderTemporaryFolder } from "../services/render-disk-space";
 import { evaluateRenderTempPreflight, probeRenderTempLocations } from "../services/render-temp-scheduler";
 import { describeRenderTempLocation } from "../services/render-temp-scheduler";
-import { scanRegisteredTemporaryArtifacts } from "../services/temporary-artifact-inventory";
+import { deleteUnusedArtifacts, scanRegisteredTemporaryArtifacts } from "../services/temporary-artifact-inventory";
 import { completedRenderQualifies, PostSuccessPowerScheduler } from "../services/post-success-power";
 import { JobRegistry, type JobLifecycle, type TerminalJobState } from "../services/job-lifecycle";
 import { sendIpcEvent } from "./typed";
@@ -664,7 +664,7 @@ export function registerRenderIpc(deps: RenderIpcDeps): RenderIpcStatus {
       );
     }),
   );
-  ipcMain.handleProject("render-temp:analyze-artifacts", async () => {
+  const analyzeTemporaryArtifacts = async () => {
     const offer = await concatRenderer.getResumeOffer();
     const roots = (userPreferences.snapshot().renderDefaults.tempLocations ?? []).map((item) => item.path);
     const known = !offer
@@ -686,19 +686,22 @@ export function registerRenderIpc(deps: RenderIpcDeps): RenderIpcStatus {
       roots,
       known,
       store.getProject().sources.map((asset) => asset.sourcePath),
+      store.getRenderStateRoot(),
     );
-  });
-  ipcMain.handle(
-    "render-temp:execute-artifact-actions",
-    async (_event, request: ExecuteTemporaryArtifactActionsRequest) => {
-      if (concatJobs.busy || renderAdmission.busy) throw new Error("轉檔進行中，不能清理或搬移 TEMP Artifact。");
+  };
+  ipcMain.handleProject("render-temp:analyze-artifacts", analyzeTemporaryArtifacts);
+  ipcMain.handle("render-temp:execute-artifact-actions", (_event, request: ExecuteTemporaryArtifactActionsRequest) =>
+    withRenderAdmission(async () => {
       if (!request || !Array.isArray(request.artifactIds) || !request.artifactIds.length)
-        throw new Error("未選擇要處理的 TEMP Artifact。");
-      // The generic inventory currently exposes protected Resume artifacts only.
-      // Deletion/move becomes available only when a fresh analyzer can prove the
-      // item is independent; never accept a renderer-supplied path or status.
-      throw new Error("所選 TEMP Artifact 目前沒有可安全執行的獨立清理證據，已全部保留。");
-    },
+        throw new Error("未選擇要處理的暫存項目。");
+      if (request.action !== "DELETE")
+        throw new Error("這些暫存項目不能單獨搬移；續轉需要的片段請用「空間最佳化」搬移。");
+      // Judge again now: a path or status from the renderer is never trusted.
+      const deleted = await deleteUnusedArtifacts(await analyzeTemporaryArtifacts(), request.artifactIds);
+      if (!deleted.completedArtifactIds.length)
+        throw new Error("所選項目目前仍在使用或剛有變動，已全部保留。請重新整理清單。");
+      return { action: "DELETE" as const, ...deleted, inventory: await analyzeTemporaryArtifacts() };
+    }),
   );
   ipcMain.handle("concat:discard-resume", (_event, checkpointId: string) =>
     withRenderAdmission(async () => {

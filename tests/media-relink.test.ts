@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,8 @@ afterEach(async () => {
 
 /** Two trimmed clips in `old/day1` and `old/day2`, with one reviewed subtitle. */
 async function trip() {
-  const root = await mkdtemp(path.join(os.tmpdir(), "sw-relink-"));
+  // The app stores resolved paths; Windows CI hands out a short (8.3) TEMP path.
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "sw-relink-")));
   roots.push(root);
   const files = [path.join(root, "old", "day1", "a.mp4"), path.join(root, "old", "day2", "b.mp4")];
   for (const file of files) {
