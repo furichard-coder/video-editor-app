@@ -199,6 +199,7 @@ interface IpcInvokeContract {
   "remote-control:prepare-render": { args: [request: ConcatRenderRequest]; result: Api<"prepareRemoteRender"> };
   "remote-control:clear-prepared-render": { args: []; result: Api<"clearRemotePreparedRender"> };
   "concat:resume-offer": { args: []; result: Api<"getConcatRenderResumeOffer"> };
+  "concat:latest-diagnostic-log": { args: []; result: Api<"getLatestConcatDiagnosticLog"> };
   "concat:analyze-resume": { args: [checkpointId: string]; result: Api<"analyzeConcatRenderResume"> };
   "concat:analyze-resume-storage": { args: [checkpointId: string]; result: Api<"analyzeConcatRenderStorage"> };
   "concat:execute-resume-storage-plan": {
@@ -448,6 +449,7 @@ export const IPC_CHANNELS = {
   "remote-control:prepare-render": "handle",
   "remote-control:clear-prepared-render": "handle",
   "concat:resume-offer": "project",
+  "concat:latest-diagnostic-log": "handle",
   "concat:analyze-resume": "project",
   "concat:analyze-resume-storage": "project",
   "concat:execute-resume-storage-plan": "handle",

@@ -5179,9 +5179,11 @@ export class ConcatRenderService {
           console.warn("已取消輸出，但無法更新續轉資料。", error);
         });
       } else if (checkpoint)
-        await this.checkpoints.complete(currentProject.id, checkpoint.checkpointId).catch((error: unknown) => {
-          console.warn("影片已完成，但無法清理續轉資料。", error);
-        });
+        await this.checkpoints
+          .complete(currentProject.id, checkpoint.checkpointId, cancelled ? "CANCELLED" : "COMPLETED")
+          .catch((error: unknown) => {
+            console.warn("影片已完成，但無法清理續轉資料。", error);
+          });
       emitProgress({
         phase: "FINALIZING",
         percent: 100,
