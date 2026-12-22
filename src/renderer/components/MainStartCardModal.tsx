@@ -198,6 +198,11 @@ export function MainStartCardModal({
               backgroundMs={background?.inMs ?? 0}
             />
           </div>
+          {!ready && (
+            <p className="inline-error" role="alert">
+              第一行和第二行都要填寫，才可串連提示頁。
+            </p>
+          )}
           {layer.error && (
             <p className="inline-error" role="alert">
               文字預覽無法產生：{layer.error}
@@ -378,11 +383,6 @@ export function MainStartCardModal({
             </button>
           </fieldset>
         </div>
-        {!ready && (
-          <p className="inline-error" role="alert">
-            第一行和第二行都要填寫，才可串連提示頁。
-          </p>
-        )}
       </div>
     </Modal>
   );

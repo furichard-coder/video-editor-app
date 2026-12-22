@@ -46,6 +46,15 @@ describe("start card lines", () => {
       ["他’的", false],
     ]);
     expect(runs("🏜️出發")).toEqual([["🏜️出發", false]]);
+    expect(runs("Đà Nẵng 峴港")).toEqual([
+      ["Đà Nẵng ", true],
+      ["峴港", false],
+    ]);
+  });
+
+  it("joins a separate accent to its letter, so both come from one font", () => {
+    const [line] = mainStartCardLines(card({ line1: "Cafe\u0301" }));
+    expect(splitStartCardRuns(line.text)).toEqual([{ text: "Caf\u00e9", english: true }]);
   });
 
   it("shrinks a line that is wider than the middle 90%, and says so", () => {

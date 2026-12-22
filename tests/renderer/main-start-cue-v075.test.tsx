@@ -145,6 +145,24 @@ describe("v0.75 Main-start cue UI", () => {
     expect(size).toHaveValue(36);
   });
 
+  it("says beside the preview, where it is always in view, why an incomplete page cannot be saved", () => {
+    render(
+      <MainStartCardModal
+        value={card}
+        cue={{ enabled: true, durationMs: 650 }}
+        introClips={[]}
+        assets={[]}
+        onDismiss={vi.fn()}
+        onCancel={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("第二行文字"), { target: { value: " " } });
+    expect(screen.getByRole("button", { name: "儲存提示頁設定" })).toBeDisabled();
+    const beside = screen.getByRole("group", { name: "16 比 9 提示頁預覽" }).parentElement!;
+    expect(within(beside).getByRole("alert")).toHaveTextContent("第一行和第二行都要填寫");
+  });
+
   it("only the explicit 不加片頭 button cancels; X and Esc just dismiss", () => {
     const onCancel = vi.fn();
     const onDismiss = vi.fn();

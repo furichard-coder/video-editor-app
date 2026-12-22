@@ -177,7 +177,11 @@ export function mainStartCardLines(card: MainStartCardOptions): StartCardLine[] 
   const texts = [card.line1, card.line2, card.line3, card.line4];
   const sizes = [card.line1FontSize1080p, card.line2FontSize1080p, card.line3FontSize1080p, card.line4FontSize1080p];
   return texts.flatMap((raw, index) => {
-    const text = (raw ?? "").replace(/[\0-\x1f\x7f]+/g, " ").trim();
+    // Composed: a separate accent (text copied from a Mac) would be drawn from another font than its letter.
+    const text = (raw ?? "")
+      .replace(/[\0-\x1f\x7f]+/g, " ")
+      .trim()
+      .normalize("NFC");
     if (!text) return [];
     return [
       {
@@ -196,13 +200,12 @@ export interface StartCardRun {
   english: boolean;
 }
 
-/** Latin letters, digits and spaces use the English font, everything else the Chinese one. */
+/** Latin letters (also the Vietnamese ones), digits and spaces use the English font, everything else the Chinese one. */
 export function splitStartCardRuns(text: string): StartCardRun[] {
   // The curly apostrophe of "It’s" belongs to the word; elsewhere it is Chinese punctuation.
-  return (text.match(/(?:[\0-\u024f]|(?<=[A-Za-z])’)+|[^\0-\u024f]+?(?=[\0-\u024f]|$)/gu) ?? []).map((run) => ({
-    text: run,
-    english: run.charCodeAt(0) < 0x250,
-  }));
+  const runs =
+    /(?:[\0-\u024f\u1e00-\u1eff]|(?<=[A-Za-z])’)+|[^\0-\u024f\u1e00-\u1eff]+?(?=[\0-\u024f\u1e00-\u1eff]|$)/gu;
+  return (text.match(runs) ?? []).map((run) => ({ text: run, english: /^[\0-\u024f\u1e00-\u1eff]/.test(run) }));
 }
 
 function characterWidth(character: string, english: StartCardFont): number {
