@@ -62,6 +62,7 @@ export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = 
   "project:set-timeline-transition": [finite],
   "subtitle:force-re-review": [list],
   "source:metadata": [text],
+  "source:relink": [optional(text)],
   "preview:ensure": [text],
   "preview:cancel": [text, text],
   "preview:ensure-clip": [text, finite, finite],

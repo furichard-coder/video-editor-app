@@ -46,7 +46,7 @@ export const MEDIA_DIALOG_FILTERS = [
   { name: "照片", extensions: [...IMAGE_EXTENSIONS].map((item) => item.slice(1)) },
 ];
 
-function kindForPath(filePath: string): SourceKind | undefined {
+export function kindForPath(filePath: string): SourceKind | undefined {
   const extension = path.extname(filePath).toLowerCase();
   if (VIDEO_EXTENSIONS.has(extension)) return "VIDEO";
   if (IMAGE_EXTENSIONS.has(extension)) return "IMAGE";
@@ -105,7 +105,13 @@ export class SourceService {
     }
 
     const project = this.store.getProject();
-    const existingIds = new Set(project.sources.map((asset) => asset.id));
+    // A relinked asset keeps the id of its first location, so compare its current location too.
+    const existingIds = new Set(
+      project.sources.flatMap((asset) => [
+        asset.id,
+        ...(asset.sourcePath ? [normalizedPathIdentity(asset.sourcePath)] : []),
+      ]),
+    );
     const uniqueSelected = new Set<string>();
     const assets: SourceAsset[] = [];
     let duplicateCount = 0;

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useModalFocus } from "./modal-focus";
 import { ConfirmProvider } from "./ui/ConfirmProvider";
+import { MissingMediaBanner } from "./app/MissingMediaBanner";
 import { ModalHost } from "./app/ModalHost";
 import { ProjectHero } from "./app/ProjectHero";
 import { AppFooter, PendingPlacementSection, RecentRemovalsSection, SubtitleReviewBanner } from "./app/SourcesSections";
@@ -188,6 +189,7 @@ function AppShell() {
             restorableAssetId={restorableAssetId}
             onRestore={(assetId) => void actions.restoreMainAsset(assetId)}
           />
+          <MissingMediaBanner key={project.id} project={project} setProject={setProject} setNotice={setNotice} />
 
           {project.sources.length === 0 ? (
             <ProjectHero {...heroProps} />

@@ -149,6 +149,8 @@ const api: AppApi & {
   saveProject: () => invoke("project:save"),
   saveProjectAs: () => invoke("project:save-as"),
   openProject: () => invoke("project:open"),
+  listMissingMedia: () => invoke("source:list-missing"),
+  relinkMedia: (mediaId) => invoke("source:relink", mediaId),
   openProjectBackup: () => invoke("project:open-backup"),
   newProject: () => invoke("project:new"),
   removeMainAsset: (assetId: string) => invoke("main:remove-asset", assetId),

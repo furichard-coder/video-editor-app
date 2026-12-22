@@ -112,6 +112,8 @@ export interface IpcInvokeContract {
   "project:open": { args: []; result: Api<"openProject"> };
   "project:open-backup": { args: []; result: Api<"openProjectBackup"> };
   "source:choose-files": { args: []; result: Api<"chooseFiles"> };
+  "source:list-missing": { args: []; result: Api<"listMissingMedia"> };
+  "source:relink": { args: [mediaId?: string]; result: Api<"relinkMedia"> };
   "source:choose-folder": { args: []; result: Api<"chooseFolder"> };
   "intro:choose-files": { args: []; result: Api<"chooseIntroFiles"> };
   "source:cancel-import": { args: []; result: Api<"cancelImport"> };
@@ -374,6 +376,8 @@ export const IPC_CHANNELS = {
   "project:open": "handle",
   "project:open-backup": "handle",
   "source:choose-files": "handle",
+  "source:list-missing": "handle",
+  "source:relink": "handle",
   "source:choose-folder": "handle",
   "intro:choose-files": "handle",
   "source:cancel-import": "handle",

@@ -1288,6 +1288,22 @@ export interface ImageDurationUpdateResult {
 }
 
 /** A freshly created project has no project file until the user saves it. */
+/** A file the project uses that is not at its recorded location. */
+export interface MissingMedia {
+  id: string;
+  type: "SOURCE" | "BGM";
+  fileName: string;
+  filePath: string;
+}
+
+export interface RelinkResult {
+  project: ProjectManifest;
+  relinkedCount: number;
+  missing: MissingMedia[];
+  /** The folder search hit its time limit before looking everywhere. */
+  stoppedEarly: boolean;
+}
+
 export interface NewProjectResult {
   project: ProjectManifest;
   filePath?: undefined;
@@ -2429,6 +2445,9 @@ export interface AppApi {
   saveProjectAs(): Promise<ProjectFileResult | null>;
   openProject(): Promise<ProjectFileResult | null>;
   newProject(): Promise<NewProjectResult>;
+  listMissingMedia(): Promise<MissingMedia[]>;
+  /** With an id: pick that file. Without: pick a folder to search. Null when the dialog was cancelled. */
+  relinkMedia(mediaId?: string): Promise<RelinkResult | null>;
   /** Opens an automatic backup as an unnamed project; the named project file is not changed. */
   openProjectBackup(): Promise<NewProjectResult | null>;
   removeMainAsset(assetId: string): Promise<ProjectManifest>;

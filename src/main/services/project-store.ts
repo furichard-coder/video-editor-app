@@ -690,6 +690,20 @@ export interface SourceTechnicalPatch {
   mediaInfo?: SourceAsset["mediaInfo"];
 }
 
+/** A referenced file that was found at a new location. */
+export interface MediaLink {
+  id: string;
+  type: "SOURCE" | "BGM";
+  previousPath: string;
+  filePath: string;
+  sizeBytes: number;
+  fileModifiedAt: string;
+  sourceFileVersion: NonNullable<SourceAsset["sourceFileVersion"]>;
+  previewCacheKey: string;
+  /** Same size and modified time: measured metadata and reviewed subtitles stay valid. */
+  sameContent: boolean;
+}
+
 /** A replaced file may be shorter: keep the user's trims, but cut whatever now lies past its end. */
 function fitEditsToDuration(asset: SourceAsset): SourceAsset {
   const durationMs = asset.mediaInfo?.durationMs;
@@ -1315,6 +1329,51 @@ export class ProjectStore {
       patchSnapshot,
     );
     return patched;
+  }
+
+  /** Points media at its new location. Like a probe result this is a disk fact, so undo does not bring back the old path. */
+  async relinkMedia(links: readonly MediaLink[], context: ProjectContext): Promise<ProjectManifest> {
+    const sources = new Map(links.filter((link) => link.type === "SOURCE").map((link) => [link.id, link]));
+    const music = new Map(links.filter((link) => link.type === "BGM").map((link) => [link.id, link]));
+    const relink = (project: ProjectManifest) => {
+      const changed: string[] = [];
+      project.sources = project.sources.map((asset) => {
+        const link = sources.get(asset.id);
+        if (!link || (asset.sourcePath || asset.blockedSourcePath || "") !== link.previousPath) return asset;
+        if (!link.sameContent) changed.push(asset.id);
+        const { blockedSourcePath: _blocked, ...rest } = asset;
+        return {
+          ...rest,
+          sourcePath: link.filePath,
+          fileName: path.basename(link.filePath),
+          extension: path.extname(link.filePath).toLowerCase(),
+          sizeBytes: link.sizeBytes,
+          fileModifiedAt: link.fileModifiedAt,
+          sourceFileVersion: link.sourceFileVersion,
+          previewCacheKey: link.previewCacheKey,
+          ...(link.sameContent && asset.metadataState === "READY"
+            ? {}
+            : { metadataState: "PENDING" as const, metadataError: undefined, mediaInfo: undefined }),
+        };
+      });
+      project.bgmTracks = project.bgmTracks.map((track) => {
+        const link = music.get(track.id);
+        return link && track.sourcePath === link.previousPath
+          ? { ...track, sourcePath: link.filePath, fileName: path.basename(link.filePath) }
+          : track;
+      });
+      // Other footage may not match the reviewed subtitles any more.
+      const affectsIntro = project.introSegments.some((item) => changed.includes(item.assetId));
+      const affectsMain = changed.some(
+        (id) =>
+          project.timelineOrder.includes(id) || project.mediaInsertions.some((item) => item.insertedAssetId === id),
+      );
+      if (affectsMain || affectsIntro) {
+        this.bumpTimeline(project, affectsMain && affectsIntro ? "BOTH" : affectsMain ? "MAIN" : "INTRO");
+        demoteStaleConfirmedCues(project);
+      }
+    };
+    return this.mutate(relink, false, context, undefined, relink);
   }
 
   async updateAsset(asset: SourceAsset): Promise<SourceAsset> {

@@ -279,6 +279,8 @@ function mockApi(initialProject: ProjectManifest = project): AppApi {
     })),
     openProject: vi.fn(async () => null),
     openProjectBackup: vi.fn(async () => null),
+    listMissingMedia: vi.fn(async () => []),
+    relinkMedia: vi.fn(async () => null),
     newProject: vi.fn(async () => ({
       project: { ...structuredClone(initialProject), id: "new-project", name: "我的素材專案", sources: [] },
     })),

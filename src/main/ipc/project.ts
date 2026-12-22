@@ -21,6 +21,7 @@ import type {
 import type { TypedIpcMain } from "./typed";
 import { sendIpcEvent } from "./typed";
 import type { ProjectAdmission } from "./project-admission";
+import { MediaRelink } from "../services/media-relink";
 import type { ProjectStore } from "../services/project-store";
 import type { SourceService } from "../services/source-service";
 import { emptyCancelledResult, MEDIA_DIALOG_FILTERS } from "../services/source-service";
@@ -56,6 +57,7 @@ export interface ProjectIpcStatus {
 export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   const { ipcMain, store, sources, previews, userPreferences, admission, assertNoRunningProjectJobs } = deps;
   const { runProjectScopedJob } = admission;
+  const mediaRelink = new MediaRelink(store);
   let importController: AbortController | undefined;
   const previewControllers = new Map<string, AbortController>();
 
@@ -183,6 +185,28 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
     assertNoRunningProjectJobs(); // Dialogs may remain open while new work starts.
     if (!store.isCurrentProjectContext(context)) throw new Error("專案已切換，請重新選擇要開啟的備份。");
     return admission.runProjectSwitch(() => store.openBackup(result.filePaths[0]));
+  });
+  ipcMain.handle("source:list-missing", () => mediaRelink.missing());
+  ipcMain.handle("source:relink", async (event, mediaId?: string) => {
+    assertNoRunningProjectJobs();
+    const context = store.getProjectContext();
+    const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+    const target = mediaId ? (await mediaRelink.missing()).find((item) => item.id === mediaId) : undefined;
+    const options: Electron.OpenDialogOptions = {
+      title: mediaId ? `找出「${target?.fileName ?? "檔案"}」現在的位置` : "選擇素材現在所在的資料夾",
+      defaultPath: userPreferences.getLastDirectory("SOURCE_FOLDER", app.getPath("videos")),
+      properties: [mediaId ? "openFile" : "openDirectory"],
+      filters: target?.type === "SOURCE" ? MEDIA_DIALOG_FILTERS : undefined,
+    };
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return null;
+    assertNoRunningProjectJobs(); // Dialogs may remain open while new work starts.
+    await userPreferences.rememberDirectory("SOURCE_FOLDER", result.filePaths[0], !mediaId);
+    return runProjectScopedJob(context, () =>
+      mediaId
+        ? mediaRelink.relinkFile(mediaId, result.filePaths[0], context)
+        : mediaRelink.relinkFolder(result.filePaths[0], context),
+    );
   });
   ipcMain.handle("source:choose-files", (event) => runImport(event, "FILES"));
   ipcMain.handle("source:choose-folder", (event) => runImport(event, "FOLDER"));

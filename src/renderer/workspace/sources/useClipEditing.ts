@@ -37,9 +37,16 @@ export function useClipEditing({ asset, videoRef, onAssetUpdated, onProjectUpdat
     setError(undefined);
   }, [asset.id]);
 
-  useEffect(() => {
+  // Adopt a new stored range while rendering, not in an effect: the effect also ran once after mount and could
+  // overwrite a drag that had already started.
+  const storedRange = [asset.id, asset.mediaInfo?.durationMs, asset.previewRange?.inMs, asset.previewRange?.outMs].join(
+    "|",
+  );
+  const [adoptedRange, setAdoptedRange] = useState(storedRange);
+  if (adoptedRange !== storedRange) {
+    setAdoptedRange(storedRange);
     setRange(rangeOf(asset));
-  }, [asset.id, asset.mediaInfo?.durationMs, asset.previewRange?.inMs, asset.previewRange?.outMs]);
+  }
 
   const updateRange = (next: PreviewRange, changed: "IN" | "OUT") => {
     setRange(next);

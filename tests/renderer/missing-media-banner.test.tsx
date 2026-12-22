@@ -1,0 +1,46 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { MissingMediaBanner } from "../../src/renderer/app/MissingMediaBanner";
+import type { ProjectManifest } from "../../src/shared/domain";
+
+afterEach(cleanup);
+
+const project = { id: "p", sources: [], bgmTracks: [] } as unknown as ProjectManifest;
+const lost = (id: string) => ({ id, type: "SOURCE" as const, fileName: `${id}.mp4`, filePath: `E:\\trip\\${id}.mp4` });
+
+function mount(api: Record<string, unknown>) {
+  Object.defineProperty(window, "sourceApp", { configurable: true, value: api });
+  const setProject = vi.fn();
+  const setNotice = vi.fn();
+  render(<MissingMediaBanner project={project} setProject={setProject} setNotice={setNotice} />);
+  return { setProject, setNotice };
+}
+
+it("lists the lost files, keeps the rest after a partial find and closes once all are back", async () => {
+  const relinkMedia = vi
+    .fn()
+    .mockResolvedValueOnce({ project, relinkedCount: 1, missing: [lost("b")], stoppedEarly: false })
+    .mockResolvedValueOnce({ project, relinkedCount: 1, missing: [], stoppedEarly: false });
+  const { setProject, setNotice } = mount({ listMissingMedia: vi.fn(async () => [lost("a"), lost("b")]), relinkMedia });
+  fireEvent.click(await screen.findByRole("button", { name: "重新連結…" }));
+  expect(screen.getByText("E:\\trip\\a.mp4")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "選擇資料夾，一次找回…" }));
+  expect(await screen.findByText("已找回 1 個，還有 1 個找不到。")).toBeInTheDocument();
+  expect(relinkMedia).toHaveBeenLastCalledWith(undefined);
+  fireEvent.click(screen.getByRole("button", { name: "指定這個檔案…" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(relinkMedia).toHaveBeenLastCalledWith("b");
+  expect(setProject).toHaveBeenCalledTimes(2);
+  expect(setNotice).toHaveBeenCalledWith(expect.stringContaining("已找回全部"));
+});
+
+it("checks again when the window gets focus and stays hidden while nothing is missing", async () => {
+  const listMissingMedia = vi.fn(async () => [lost("a")]).mockResolvedValueOnce([]);
+  mount({ listMissingMedia });
+  await waitFor(() => expect(listMissingMedia).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.focus(window);
+  expect(await screen.findByRole("alert")).toHaveTextContent("找不到 1 個檔案：a.mp4");
+});
