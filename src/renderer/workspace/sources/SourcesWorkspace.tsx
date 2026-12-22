@@ -6,6 +6,7 @@ import type { AssetOutputRange } from "../../app/types";
 import type { FilmClock } from "../../film/film-clock";
 import { clipIndexAt, filmClips, filmTimeOf, type TimelineOverviewModel } from "../../film/film-model";
 import { activeModal } from "../../modal-focus";
+import { ColumnDivider } from "../../ui/ColumnDivider";
 import { userErrorMessage } from "../../user-error";
 import { ClipBar } from "./ClipBar";
 import { ClipInspector } from "./ClipInspector";
@@ -280,6 +281,7 @@ export function SourcesWorkspace(props: SourcesWorkspaceProps) {
           {props.footer}
         </div>
       </section>
+      {!wideLibrary && <ColumnDivider id="sources" label="調整素材與預覽的寬度" />}
       {wideLibrary ? null : selected ? (
         <SelectedClip
           asset={selected}

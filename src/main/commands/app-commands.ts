@@ -208,7 +208,12 @@ export function createAppCommands(deps: AppCommandDeps): CommandHandlers {
     undo: (args) => edit(args, () => invoke("project:undo")),
     redo: (args) => edit(args, () => invoke("project:redo")),
     media_import: async ({ paths }) => {
-      const { project: _project, addedAssetIds, ...result } = await files.importMedia(paths.map(localPath));
+      const {
+        project: _project,
+        addedAssetIds,
+        selectedAssetIds: _selected,
+        ...result
+      } = await files.importMedia(paths.map(localPath));
       return { ...result, addedClipIds: addedAssetIds, project: overview() };
     },
     media_relink_folder: async (args) => {

@@ -18,6 +18,7 @@ export function useIntroOperations(
       | "setAssets"
       | "setBusy"
       | "setError"
+      | "setManualAddResult"
       | "setManualAssetId"
       | "setNotice"
       | "setSegmentMaxSecondsText"
@@ -34,6 +35,7 @@ export function useIntroOperations(
     setAssets,
     setBusy,
     setError,
+    setManualAddResult,
     setManualAssetId,
     setNotice,
     setSegmentMaxSecondsText,
@@ -74,6 +76,7 @@ export function useIntroOperations(
     const isCurrent = captureOperation();
     busyRef.current = true;
     setBusy(true);
+    setManualAddResult(undefined);
     return {
       isCurrent,
       finish: () => {
