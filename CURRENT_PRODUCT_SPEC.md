@@ -36,6 +36,7 @@
 ## v0.93.0 輸出的色階
 
 - 每個片段進入串接前都轉成 limited range 並標示為 BT.709。照片與有標示色彩空間的影片會實際轉換；沒有標示的影片視為 BT.709，數值不變。分段之後直接接合、不重新編碼，任何一段不同都會讓顏色跳動或後面的片段顯示錯誤。
+- 用 Intel 顯示晶片輸出時，影片以 Windows D3D11（`-hwaccel d3d11va`）解碼，不用 QSV 解碼器：FFmpeg 8.1.2 的 QSV 解碼器在跳到片段開始位置後，畫面會慢 3–5 格。失敗時同樣改用 CPU。這取代下文 High Speed 的 QSV decode 與 `hwdownload`。
 - 影片的色彩空間記在 `mediaInfo.colorSpace`；舊專案沒有這個欄位，輸出時才讀取檔案。
 - 單次處理的畫面分段識別碼包含 `colorVersion`。
 

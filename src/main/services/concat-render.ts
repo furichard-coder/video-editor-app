@@ -221,7 +221,7 @@ export interface ConcatFilterBuildOptions {
   firstInputLagSeconds?: number;
 }
 
-type HardwareDecodeBackend = "QSV" | "CUDA";
+type HardwareDecodeBackend = "D3D11" | "CUDA";
 
 export interface WatermarkRenderResources {
   chineseTextFilePath: string;
@@ -649,8 +649,7 @@ export function buildConcatFilterGraph(
       const zooms = inputsAreNormalized || input.isImage || input.mainStartCard ? [] : localZoomSegments(input);
       const baseVideoLabel = zooms.length || input.mainStartCard ? `vbase${index}` : `v${index}`;
       const hardwareDecoded = options.hardwareDecodedInputIndexes?.has(index) === true;
-      let sourceVideoLabel = hardwareDecoded ? `vdownload${index}` : `${index}:v:0`;
-      if (hardwareDecoded) filters.push(`[${index}:v:0]hwdownload,format=nv12[${sourceVideoLabel}]`);
+      let sourceVideoLabel = `${index}:v:0`;
       const orientationFilter =
         !inputsAreNormalized && !input.isImage
           ? orientationNormalizationFilter(input.orientationRotationDegrees)
@@ -660,7 +659,7 @@ export function buildConcatFilterGraph(
         filters.push(`[${sourceVideoLabel}]${orientationFilter}[${orientedLabel}]`);
         sourceVideoLabel = orientedLabel;
       }
-      // QSV downloads NV12 (semi-planar chroma). Convert once to the canonical
+      // Hardware decoders deliver NV12 (semi-planar chroma). Convert once to the canonical
       // planar CPU format before split/scale/boxblur. This prevents a successful
       // hardware decode from leaking a corrupt UV surface into only one blurred
       // background branch while the centered foreground still looks valid.
@@ -1405,18 +1404,18 @@ export function hardwareDecodeIndexes(inputs: ConcatInput[], enabled: boolean, o
 
 function hardwareDecodeBackendFor(videoCodec: RenderVideoCodec): HardwareDecodeBackend | undefined {
   if (videoCodec.endsWith("_NVENC")) return "CUDA";
-  if (videoCodec.endsWith("_QSV")) return "QSV";
+  if (videoCodec.endsWith("_QSV")) return "D3D11";
   return undefined;
 }
 
 function decoderName(indexes: ReadonlySet<number>, backend?: HardwareDecodeBackend): string {
   if (!indexes.size || !backend) return "CPU software decode";
-  return backend === "CUDA" ? "NVIDIA CUDA/NVDEC（失敗自動回退 CPU）" : "Intel QSV（失敗自動回退 CPU）";
+  return backend === "CUDA" ? "NVIDIA CUDA/NVDEC（失敗自動回退 CPU）" : "Windows D3D11（失敗自動回退 CPU）";
 }
 
 function isHardwareDecodeFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /qsv|mfx|cuda|nvdec|cuvid|hwaccel|hwdownload|hardware device|device creation|unsupported.*device/i.test(
+  return /qsv|mfx|d3d11|dxva|cuda|nvdec|cuvid|hwaccel|hwdownload|hardware device|device creation|unsupported.*device/i.test(
     message,
   );
 }
@@ -1435,7 +1434,7 @@ export function buildInputArguments(
   bgmInputs: BgmRenderInput[],
   timedSfxInputs: InsertionSfxEvent[] = [],
   hardwareDecodeIndexes: ReadonlySet<number> = new Set(),
-  hardwareDecodeBackend: HardwareDecodeBackend = "QSV",
+  hardwareDecodeBackend: HardwareDecodeBackend = "D3D11",
 ) {
   return [
     ...inputs.flatMap((input, inputIndex) =>
@@ -1452,12 +1451,8 @@ export function buildInputArguments(
           ]
         : [
             ...(hardwareDecodeIndexes.has(inputIndex)
-              ? [
-                  "-hwaccel",
-                  hardwareDecodeBackend === "CUDA" ? "cuda" : "qsv",
-                  "-hwaccel_output_format",
-                  hardwareDecodeBackend === "CUDA" ? "cuda" : "qsv",
-                ]
+              ? // Not "qsv": its decoder gives frames after a seek a time that is a few frames too late.
+                ["-hwaccel", hardwareDecodeBackend === "CUDA" ? "cuda" : "d3d11va"]
               : []),
             "-ss",
             ffmpegNumber((input.startMs ?? 0) / 1000),
@@ -2833,7 +2828,7 @@ export class ConcatRenderService {
             await this.checkpoints.appendDiagnostic(checkpoint, {
               event: "HARDWARE_DECODE_FALLBACK",
               segmentId: record.id,
-              decoder: decodeBackend === "CUDA" ? "NVIDIA CUDA/NVDEC" : "Intel QSV",
+              decoder: decodeBackend === "CUDA" ? "NVIDIA CUDA/NVDEC" : "Windows D3D11",
               fallback: "CPU software decode",
               error: error instanceof Error ? error.message : String(error),
             });
@@ -3129,7 +3124,7 @@ export class ConcatRenderService {
         let stageInputs = withLocalPhotoSoundIndexes(groups[groupIndex]);
         let reducedVoiceFiles: string[] = [];
         const decodeBackend = hardwareDecodeBackendFor(videoCodec);
-        let qsvIndexes = hardwareDecodeIndexes(stageInputs, Boolean(decodeBackend), portrait);
+        let decodedByHardware = hardwareDecodeIndexes(stageInputs, Boolean(decodeBackend), portrait);
         const stagePlanFor = (decodeIndexes: ReadonlySet<number>) =>
           buildConcatFilterGraph(
             stageInputs,
@@ -3145,7 +3140,7 @@ export class ConcatRenderService {
               hardwareDecodedInputIndexes: decodeIndexes,
             },
           );
-        let stagePlan = stagePlanFor(qsvIndexes);
+        let stagePlan = stagePlanFor(decodedByHardware);
         const stem = `level-${level + 1}-part-${String(groupIndex + 1).padStart(3, "0")}`;
         const segmentId = checkpointKey({
           segmentPipelineVersion: 3,
@@ -3300,7 +3295,7 @@ export class ConcatRenderService {
             );
             stageInputs = reduced.inputs;
             reducedVoiceFiles = reduced.files;
-            stagePlan = stagePlanFor(qsvIndexes);
+            stagePlan = stagePlanFor(decodedByHardware);
           }
           await writeFile(filterScriptPath, stagePlan.filterGraph, { encoding: "utf8", flag: "wx" });
           const runStage = async () =>
@@ -3311,7 +3306,7 @@ export class ConcatRenderService {
                 "-loglevel",
                 "error",
                 "-y",
-                ...buildInputArguments(stageInputs, this.photoSoundPath, [], [], qsvIndexes, decodeBackend),
+                ...buildInputArguments(stageInputs, this.photoSoundPath, [], [], decodedByHardware, decodeBackend),
                 "-filter_complex_threads",
                 String(filterComplexThreads),
                 "-/filter_complex",
@@ -3375,7 +3370,7 @@ export class ConcatRenderService {
                 onProcessFinished: (pid) => activeFfmpegPids.delete(pid),
                 getActiveProcessIds: () => [...activeFfmpegPids],
                 encoderName: encoderName(videoCodec, true),
-                decoderName: decoderName(qsvIndexes, decodeBackend),
+                decoderName: decoderName(decodedByHardware, decodeBackend),
                 onResourceSnapshot: async (snapshot) => {
                   checkpoint.latestResources = snapshot;
                   wavePeakResources = peakSystemResources(wavePeakResources, snapshot);
@@ -3416,16 +3411,16 @@ export class ConcatRenderService {
           try {
             runResult = await runStage();
           } catch (error) {
-            if (!qsvIndexes.size || !isHardwareDecodeFailure(error)) throw error;
+            if (!decodedByHardware.size || !isHardwareDecodeFailure(error)) throw error;
             await this.checkpoints.appendDiagnostic(checkpoint, {
               event: "HARDWARE_DECODE_FALLBACK",
               segmentId,
-              decoder: decodeBackend === "CUDA" ? "NVIDIA CUDA/NVDEC" : "Intel QSV",
+              decoder: decodeBackend === "CUDA" ? "NVIDIA CUDA/NVDEC" : "Windows D3D11",
               fallback: "CPU software decode",
               error: error instanceof Error ? error.message : String(error),
             });
-            qsvIndexes = new Set();
-            stagePlan = stagePlanFor(qsvIndexes);
+            decodedByHardware = new Set();
+            stagePlan = stagePlanFor(decodedByHardware);
             await rm(partialStagePath, { force: true });
             await rm(filterScriptPath, { force: true });
             await writeFile(filterScriptPath, stagePlan.filterGraph, { encoding: "utf8", flag: "wx" });

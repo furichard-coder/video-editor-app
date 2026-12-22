@@ -231,7 +231,7 @@ describe("concat preview filter plan", () => {
     if (expected) expect(plan.filterGraph.indexOf(expected)).toBeLessThan(plan.filterGraph.indexOf("fps=30000/1001"));
   });
 
-  it("skips duplicate normalization in reduction stages and bridges QSV frames to CPU filters", () => {
+  it("skips duplicate normalization in reduction stages and turns hardware-decoded frames into planar ones first", () => {
     const inputs = [
       { sourcePath: "a.mp4", durationMs: 4_000, hasAudio: true, orientationRotationDegrees: 270 },
       { sourcePath: "b.mp4", durationMs: 4_000, hasAudio: true },
@@ -243,14 +243,12 @@ describe("concat preview filter plan", () => {
     const hardware = buildConcatFilterGraph(inputs, 0.3, "1080P", [], 100, false, undefined, {
       hardwareDecodedInputIndexes: new Set([0]),
     });
-    expect(hardware.filterGraph).toContain("[0:v:0]hwdownload,format=nv12[vdownload0]");
-    expect(hardware.filterGraph).toContain("[vdownload0]transpose=clock[voriented0]");
+    expect(hardware.filterGraph).toContain("[0:v:0]transpose=clock[voriented0]");
     expect(hardware.filterGraph).toContain("[voriented0]format=yuv420p[vplanar0]");
     expect(hardware.filterGraph).toContain("[vplanar0]fps=30000/1001");
-    expect(hardware.filterGraph.indexOf("hwdownload")).toBeLessThan(hardware.filterGraph.indexOf("transpose=clock"));
   });
 
-  it("keeps rotated blurred-fill inputs off the QSV decoder while retaining safe hardware decode candidates", () => {
+  it("keeps rotated blurred-fill inputs off the hardware decoder while retaining safe hardware decode candidates", () => {
     const rotatedPortrait = {
       sourcePath: "tunnel.mp4",
       sourceVideoCodec: "h264",
