@@ -14,6 +14,7 @@ const asset = {
 
 const api = {
   onConcatProgress: vi.fn(() => () => undefined),
+  ensurePreview: vi.fn(async () => ({ url: "preview-media://cache/x" })),
   prepareConcatOutput: vi.fn(async () => ({ token: "t", displayPath: "C:/out.mp4", automatic: true })),
   getUserPreferences: vi.fn(async () => ({
     renderDefaults: {
