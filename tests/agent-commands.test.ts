@@ -1,3 +1,4 @@
+import { text } from "node:stream/consumers";
 import { request } from "node:http";
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -227,7 +228,8 @@ it("shows the user what was changed from outside, including what failed", async 
 
 it("speaks MCP: handshake, tool list, a call and a failed call", async () => {
   const input = new PassThrough();
-  const output = new PassThrough();
+  // Windows' default buffer size; the tool list is larger, so the answers must be consumed while they are sent.
+  const output = new PassThrough({ highWaterMark: 16 * 1024 });
   const run = vi.fn(async (name: string) => {
     if (name === "undo") throw new Error("沒有可以復原的修改。");
     return { ok: name };
@@ -242,10 +244,11 @@ it("speaks MCP: handshake, tool list, a call and a failed call", async () => {
   call(4, "tools/call", { name: "undo" });
   call(5, "resources/list");
   input.end();
+  const received = text(output);
   await serving;
+  output.end();
   const answers = new Map(
-    (output.read() as Buffer)
-      .toString("utf8")
+    (await received)
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
