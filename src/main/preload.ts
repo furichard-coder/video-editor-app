@@ -125,6 +125,7 @@ const api: AppApi & {
   setRemoteControlRemember: (remember: boolean) => invoke("remote-control:set-remember", remember),
   getPostSuccessPowerStatus: () => invoke("power-action:get-status"),
   cancelPostSuccessPower: () => invoke("power-action:cancel"),
+  dismissPostSuccessPower: () => invoke("power-action:dismiss"),
   getVoiceModelStatus: () => invoke("voice-model:get-status"),
   installVoiceModel: () => invoke("voice-model:install"),
   onPostSuccessPowerStatus: (callback: (status: PostSuccessPowerStatus) => void) =>

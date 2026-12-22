@@ -85,6 +85,7 @@ interface IpcInvokeContract {
   "app:get-info": { args: []; result: Api<"getAppInfo"> };
   "power-action:get-status": { args: []; result: Api<"getPostSuccessPowerStatus"> };
   "power-action:cancel": { args: []; result: Api<"cancelPostSuccessPower"> };
+  "power-action:dismiss": { args: []; result: Api<"dismissPostSuccessPower"> };
   "voice-model:get-status": { args: []; result: Api<"getVoiceModelStatus"> };
   "voice-model:install": { args: []; result: Api<"installVoiceModel"> };
   "agent-control:get-status": { args: []; result: Api<"getAgentControlStatus"> };
@@ -364,6 +365,7 @@ export const IPC_CHANNELS = {
   "app:get-info": "handle",
   "power-action:get-status": "handle",
   "power-action:cancel": "handle",
+  "power-action:dismiss": "handle",
   "voice-model:get-status": "handle",
   "voice-model:install": "handle",
   "agent-control:get-status": "handle",

@@ -2664,6 +2664,7 @@ export interface AppApi {
   setRemoteControlRemember?(remember: boolean): Promise<RemoteControlStatus>;
   getPostSuccessPowerStatus?(): Promise<PostSuccessPowerStatus>;
   cancelPostSuccessPower?(): Promise<PostSuccessPowerStatus>;
+  dismissPostSuccessPower?(): Promise<PostSuccessPowerStatus>;
   getVoiceModelStatus?(): Promise<VoiceModelStatus>;
   /** Starts the download and returns at once; ask for the status to follow it. */
   installVoiceModel?(): Promise<VoiceModelStatus>;
