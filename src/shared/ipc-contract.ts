@@ -110,6 +110,7 @@ export interface IpcInvokeContract {
   "project:save-as": { args: []; result: Api<"saveProjectAs"> };
   "project:new": { args: []; result: Api<"newProject"> };
   "project:open": { args: []; result: Api<"openProject"> };
+  "project:open-backup": { args: []; result: Api<"openProjectBackup"> };
   "source:choose-files": { args: []; result: Api<"chooseFiles"> };
   "source:choose-folder": { args: []; result: Api<"chooseFolder"> };
   "intro:choose-files": { args: []; result: Api<"chooseIntroFiles"> };
@@ -371,6 +372,7 @@ export const IPC_CHANNELS = {
   "project:save-as": "handle",
   "project:new": "handle",
   "project:open": "handle",
+  "project:open-backup": "handle",
   "source:choose-files": "handle",
   "source:choose-folder": "handle",
   "intro:choose-files": "handle",

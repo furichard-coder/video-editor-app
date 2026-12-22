@@ -5,7 +5,7 @@ import type { ImportProgress, ImportResult, ProjectManifest, SourceAsset, Source
 import { DEFAULT_IMAGE_DURATION_MS } from "../../shared/domain";
 import { normalizedPathIdentity, previewCacheKey } from "./identity";
 import { MediaProbe } from "./media-probe";
-import { fileVersion, sameFileVersion, type FileVersion } from "./file-version";
+import { fileVersion, sameFileContent, sameFileVersion, type FileVersion } from "./file-version";
 import {
   isStaleProjectContextError,
   StaleProjectContextError,
@@ -264,23 +264,29 @@ export class SourceService {
       modifiedAt,
       sourceFileVersion,
     });
-    const sourceChanged =
+    const contentChanged =
       asset.sizeBytes !== current.size ||
       asset.fileModifiedAt !== modifiedAt ||
-      (asset.sourceFileVersion !== undefined && !sameFileVersion(asset.sourceFileVersion, sourceFileVersion));
-    if (!sourceChanged && asset.sourceFileVersion && asset.previewCacheKey === expectedPreviewCacheKey) return asset;
+      (asset.sourceFileVersion !== undefined && !sameFileContent(asset.sourceFileVersion, sourceFileVersion));
+    if (
+      !contentChanged &&
+      asset.sourceFileVersion &&
+      sameFileVersion(asset.sourceFileVersion, sourceFileVersion) &&
+      asset.previewCacheKey === expectedPreviewCacheKey
+    )
+      return asset;
 
     const patch: SourceTechnicalPatch = {
       sizeBytes: current.size,
       fileModifiedAt: modifiedAt,
       sourceFileVersion,
       previewCacheKey: expectedPreviewCacheKey,
-      ...(sourceChanged
+      // The trim is the user's edit, so it is never part of this patch; the next probe fits it to the new length.
+      ...(contentChanged
         ? {
             metadataState: "PENDING" as const,
             metadataError: undefined,
             mediaInfo: undefined,
-            previewRange: undefined,
           }
         : {}),
     };

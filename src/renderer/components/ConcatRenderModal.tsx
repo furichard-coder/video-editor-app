@@ -59,6 +59,7 @@ import {
   estimateItemsDurationMs,
   estimateTotalDurationMs,
   resourceProfileFor,
+  outputBlocker,
 } from "./concat-render/render-plan";
 import type { RenderRequestSettings } from "./concat-render/render-plan";
 import { summarizePreflightTemps } from "./concat-render/storage-derivations";
@@ -275,6 +276,13 @@ export function ConcatRenderModal({
       transitionSeconds,
     ],
   );
+  const blocker = outputBlocker({
+    project,
+    isMain,
+    renderItems,
+    transitionSeconds,
+    generatesStartCard: isMain && prependIntro,
+  });
   const requestSettings: RenderRequestSettings = {
     outputToken: output?.token,
     renderItems,
@@ -419,6 +427,7 @@ export function ConcatRenderModal({
     currentRenderRequest,
     mainStartCardConfirmed,
     autoUploadEnabled,
+    resumeOffer,
     setShowMainStartCard,
     setError,
     setRenderEstimate,
@@ -550,6 +559,7 @@ export function ConcatRenderModal({
               renderItems={renderItems}
               estimateBusy={estimateBusy}
               estimateError={estimateError}
+              blocked={Boolean(blocker)}
               prepareRemoteRender={prepareRemoteRender}
               remotePreparedAt={remotePreparedAt}
               resumeOffer={resumeOffer}
@@ -820,6 +830,7 @@ export function ConcatRenderModal({
               )}
 
               <RenderStatusNotices
+                blocker={rendering ? undefined : blocker}
                 error={error}
                 progress={progress}
                 displayedAttemptElapsedMs={displayedAttemptElapsedMs}

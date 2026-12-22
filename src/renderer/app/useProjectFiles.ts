@@ -137,7 +137,7 @@ export function useProjectFiles({
     }
   };
 
-  const openProjectFile = async () => {
+  const openProjectFile = async (fromBackup = false) => {
     if (activeFileOperation.current) return;
     const operation = {};
     activeFileOperation.current = operation;
@@ -148,13 +148,15 @@ export function useProjectFiles({
     setShowFileMenu(false);
     setLeaveAction(undefined);
     try {
-      const result = await window.sourceApp.openProject();
+      const result = fromBackup ? await window.sourceApp.openProjectBackup() : await window.sourceApp.openProject();
       if (!result) return;
       if (!adoptProjectResult(result.project, true, startedAt, eventAtStart)) return;
       closeProjectViews();
       setProjectFilePath(result.filePath);
       setNotice(
-        `已開啟專案「${result.project.name}」；來源檔仍以唯讀引用。${result.backupNotice ? ` ${result.backupNotice}` : ""}`,
+        fromBackup
+          ? `已從自動備份開啟「${result.project.name}」。原本的專案檔沒有改動；確認內容後請用「另存專案…」儲存。`
+          : `已開啟專案「${result.project.name}」；來源檔仍以唯讀引用。${"backupNotice" in result && result.backupNotice ? ` ${result.backupNotice}` : ""}`,
       );
     } catch (reason) {
       if (activeEpoch.current === startedAt) setError(errorMessage(reason));
@@ -166,6 +168,9 @@ export function useProjectFiles({
     }
   };
 
+  const leaveTo = (action: LeaveAction | undefined) =>
+    action === "OPEN" || action === "OPEN_BACKUP" ? openProjectFile(action === "OPEN_BACKUP") : createNewProject();
+
   /** New and Open share one guard: an unnamed project with user edits is only left after save, discard, or cancel. */
   const requestLeaveProject = async (action: LeaveAction) => {
     if (activeFileOperation.current) return;
@@ -173,18 +178,17 @@ export function useProjectFiles({
     const pageAllows = confirmLeavePage();
     if (pageAllows !== true && !(await pageAllows)) return;
     if (!projectFilePath && project && hasUnsavedUserEdits(project)) setLeaveAction(action);
-    else void (action === "NEW" ? createNewProject() : openProjectFile());
+    else await leaveTo(action);
   };
 
   const saveThenLeaveProject = async () => {
     const action = leaveAction;
     setLeaveAction(undefined);
     if (!action || !(await saveProjectFile(true))) return;
-    if (action === "NEW") await createNewProject();
-    else await openProjectFile();
+    await leaveTo(action);
   };
 
-  const discardAndLeaveProject = () => (leaveAction === "OPEN" ? openProjectFile() : createNewProject());
+  const discardAndLeaveProject = () => leaveTo(leaveAction);
 
   return {
     projectFileBusy,

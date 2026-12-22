@@ -263,6 +263,7 @@ function AppShell() {
 
           <ConcatTimeline
             project={project}
+            output={list.renderDefaults}
             onSelectAsset={(assetId) => {
               setSelectedAssetId(assetId);
               locateAssetCard(assetId);

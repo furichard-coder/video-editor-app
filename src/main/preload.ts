@@ -149,6 +149,7 @@ const api: AppApi & {
   saveProject: () => invoke("project:save"),
   saveProjectAs: () => invoke("project:save-as"),
   openProject: () => invoke("project:open"),
+  openProjectBackup: () => invoke("project:open-backup"),
   newProject: () => invoke("project:new"),
   removeMainAsset: (assetId: string) => invoke("main:remove-asset", assetId),
   restoreMainAsset: (assetId: string) => invoke("main:restore-asset", assetId),

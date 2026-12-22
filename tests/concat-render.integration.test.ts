@@ -401,6 +401,64 @@ describe("concat preview filter plan", () => {
   });
 
   it.runIf(requiresFfmpeg7)(
+    "keeps finished segments when the user cancels, and continues from them with a different amount of free RAM",
+    async () => {
+      const cancelRoot = path.join(root, "cancel-keeps-segments");
+      const localStore = new ProjectStore(path.join(cancelRoot, "app-data"));
+      await localStore.initialize();
+      const localSources = new SourceService(localStore, new MediaProbe());
+      const paths = Array.from({ length: 7 }, (_, index) => path.join(cancelRoot, `clip-${index + 1}.mp4`));
+      await Promise.all(paths.map((sourcePath) => copyFile(firstPath, sourcePath)));
+      await localSources.importSelected(paths);
+      await Promise.all(localStore.getProject().sources.map((asset) => localSources.ensureMetadata(asset.id)));
+      const clips = mainRenderSelections(localStore.getProject());
+      const policy = (renderRamBudgetBytes: number) => ({
+        mode: "NORMAL" as const,
+        maxVisualInputsPerStage: 3,
+        initialParallelJobs: 1,
+        maximumParallelJobs: 1,
+        filterComplexThreads: 1,
+        encoderThreads: 1,
+        systemSafetyReserveBytes: 4 * 1024 ** 3,
+        renderRamBudgetBytes,
+        pauseNewStageBelowAvailableBytes: 1024 ** 3,
+      });
+      const temp = path.join(cancelRoot, "temp");
+      const request = {
+        outputToken: "cancel-test",
+        orderedAssetIds: clips.map((clip) => clip.assetId),
+        clipSelections: clips,
+        transitionSeconds: 0.3 as const,
+        resolution: "360P" as const,
+        videoCodec: "H264" as const,
+        purpose: "CONCAT" as const,
+        lowMemorySegmented: false,
+        renderTemporaryFolder: temp,
+        tempLocations: [{ id: "primary", path: temp, role: "PRIMARY" as const, enabled: true }],
+        runtimePolicy: policy(4 * 1024 ** 3),
+      };
+      const cancelAtSecond = async (...args: Parameters<typeof runFfmpegWithProgress>) => {
+        if (args[5]?.currentSegment === "片段 2/3") throw new DOMException("轉檔已取消", "AbortError");
+        return runFfmpegWithProgress(...args);
+      };
+      const service = new ConcatRenderService(localStore, localSources, "ffmpeg", cancelAtSecond);
+      await expect(service.render(request, path.join(cancelRoot, "cancelled.mp4"))).rejects.toThrow();
+      expect(await service.getResumeOffer()).toMatchObject({ completedSegmentCount: 1, totalSegmentCount: 3 });
+
+      const stages: string[] = [];
+      const output = path.join(cancelRoot, "continued.mp4");
+      await new ConcatRenderService(localStore, localSources, "ffmpeg", async (...args) => {
+        stages.push(args[5]?.currentSegment ?? "");
+        return runFfmpegWithProgress(...args);
+      }).render({ ...request, outputToken: "cancel-test-2", runtimePolicy: policy(6 * 1024 ** 3) }, output);
+      expect(stages).not.toContain("片段 1/3");
+      expect(stages).toContain("片段 2/3");
+      expect((await new MediaProbe().probe(output)).videoCodec).toBe("h264");
+    },
+    60_000,
+  );
+
+  it.runIf(requiresFfmpeg7)(
     "resumes from a failed segment and retries only final concat after a simulated OOM",
     async () => {
       const resumeRoot = path.join(root, "resume-final-only");

@@ -122,6 +122,8 @@ export interface RemoteControlStatus {
   addresses: string[];
   pairingUrl?: string;
   qrDataUrl?: string;
+  /** Same one-time pairing through the Tailscale address, for a phone that is away from the home network. */
+  outsideQrDataUrl?: string;
   pairingExpiresAt?: string;
   render: RemoteRenderSnapshot;
 }
@@ -1300,7 +1302,7 @@ export interface ProjectFileResult {
 
 export interface ProjectFileState {
   filePath?: string;
-  /** Set only when startup had to recover from a corrupt internal manifest; names the kept broken copy. */
+  /** Set only when startup had to recover something; tells the user what is open and where the other copy is. */
   recoveryNotice?: string;
 }
 
@@ -2427,6 +2429,8 @@ export interface AppApi {
   saveProjectAs(): Promise<ProjectFileResult | null>;
   openProject(): Promise<ProjectFileResult | null>;
   newProject(): Promise<NewProjectResult>;
+  /** Opens an automatic backup as an unnamed project; the named project file is not changed. */
+  openProjectBackup(): Promise<NewProjectResult | null>;
   removeMainAsset(assetId: string): Promise<ProjectManifest>;
   restoreMainAsset(assetId: string): Promise<ProjectManifest>;
   setIntroSegments(segments: IntroSuggestion[]): Promise<ProjectManifest>;

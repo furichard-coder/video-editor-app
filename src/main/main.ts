@@ -16,6 +16,7 @@ import {
   shell,
 } from "electron";
 import { registerIpc } from "./ipc";
+import { MetadataIngest } from "./services/metadata-ingest";
 import { officialReleasesUrl, PortableUpdateService } from "./services/portable-update";
 import { pathToFileURL } from "node:url";
 import { isTrustedAppNavigation } from "./services/trusted-navigation";
@@ -416,7 +417,7 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
-void app.whenReady().then(async () => {
+async function startApplication(): Promise<void> {
   // A losing second instance must never initialize stores on the shared App Data folder.
   if (!(await singleInstanceLock)) return;
   // The UI is dark-only; this makes the native Windows title bar dark too.
@@ -639,6 +640,7 @@ void app.whenReady().then(async () => {
     remoteControl,
     postSuccessPower,
   );
+  new MetadataIngest(store, sources).start();
   // Update handlers are registered separately from registerIpc's activity
   // gate; include their real busy state in close, OS shutdown and power checks.
   blockingWork = (options) =>
@@ -742,7 +744,22 @@ void app.whenReady().then(async () => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow();
   });
-});
+}
+
+void app
+  .whenReady()
+  .then(startApplication)
+  .catch((error: unknown) => {
+    // Without this a failed start left a process with no window and no explanation.
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[startup] ${error instanceof Error ? (error.stack ?? message) : message}`);
+    if (!runtimeEnv.smoke)
+      dialog.showErrorBox(
+        "SceneryWalker 無法啟動",
+        `${message}\n\n專案與來源檔案都沒有被改動。資料位置：${app.getPath("userData")}`,
+      );
+    app.exit(1);
+  });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

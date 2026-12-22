@@ -70,7 +70,16 @@ export function RemoteControlModal({ onClose }: { onClose(): void }) {
               <div className="remote-pairing-grid">
                 <div className="remote-qr-card">
                   {status.qrDataUrl ? (
-                    <img src={status.qrDataUrl} alt="iPhone 遠端控制配對 QR Code" />
+                    <>
+                      <img src={status.qrDataUrl} alt="iPhone 遠端控制配對 QR Code" />
+                      {status.outsideQrDataUrl && (
+                        <>
+                          <small>在家：手機和電腦連同一個 Wi-Fi 時掃上面這個</small>
+                          <img src={status.outsideQrDataUrl} alt="外出用 Tailscale 配對 QR Code" />
+                          <small>外出：手機已開啟 Tailscale 時掃這個</small>
+                        </>
+                      )}
+                    </>
                   ) : (
                     <div className="remote-paired">
                       此 QR Code 已使用

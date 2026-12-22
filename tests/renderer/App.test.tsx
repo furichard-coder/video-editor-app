@@ -278,6 +278,7 @@ function mockApi(initialProject: ProjectManifest = project): AppApi {
       filePath: "C:\\專案\\測試專案.swproj",
     })),
     openProject: vi.fn(async () => null),
+    openProjectBackup: vi.fn(async () => null),
     newProject: vi.fn(async () => ({
       project: { ...structuredClone(initialProject), id: "new-project", name: "我的素材專案", sources: [] },
     })),

@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   DEFAULT_BGM_VOLUME_PERCENT,
   DEFAULT_IMAGE_DURATION_MS,
@@ -81,7 +82,7 @@ export { projectSubtitleSnapshotToken } from "../../shared/subtitle-snapshot-tok
 import { isValidYoutubeChapterSet, youtubeTextLength } from "../../shared/publish-rules";
 import { DEFAULT_WATERMARK_SETTINGS, normalizeWatermarkSettings } from "../../shared/watermark";
 import { finalizePartialOutput } from "./atomic-output";
-import { isFileVersion, sameFileVersion } from "./file-version";
+import { isFileVersion, sameFileContent, sameFileVersion } from "./file-version";
 import { isLocalAbsolutePath } from "../../shared/local-path";
 import { assertOutputPathNotProtected, protectedProjectPaths } from "./protected-output-path";
 import { shareUnchanged } from "./structural-share";
@@ -687,7 +688,79 @@ export interface SourceTechnicalPatch {
   metadataState?: SourceAsset["metadataState"];
   metadataError?: string;
   mediaInfo?: SourceAsset["mediaInfo"];
-  previewRange?: SourceAsset["previewRange"];
+}
+
+/** A replaced file may be shorter: keep the user's trims, but cut whatever now lies past its end. */
+function fitEditsToDuration(asset: SourceAsset): SourceAsset {
+  const durationMs = asset.mediaInfo?.durationMs;
+  if (asset.kind !== "VIDEO" || !durationMs) return asset;
+  const outMs = Math.min(asset.previewRange?.outMs ?? durationMs, durationMs);
+  const inMs = asset.previewRange?.inMs ?? 0;
+  const previewRange = asset.previewRange && outMs - inMs >= 100 ? { inMs, outMs } : undefined;
+  const allowed = previewRange ?? { inMs: 0, outMs: durationMs };
+  const pastEnd = (range: { endMs: number }) => range.endMs > durationMs;
+  if (
+    asset.previewRange?.outMs === previewRange?.outMs &&
+    !asset.volumeSegments?.some(pastEnd) &&
+    !asset.mainExclusionRanges?.some(pastEnd) &&
+    !asset.zoomSegments?.some(pastEnd)
+  )
+    return asset;
+  return {
+    ...asset,
+    previewRange,
+    volumeSegments: clipVolumeSegments(asset.volumeSegments ?? [], allowed).segments,
+    mainExclusionRanges: clipMainExclusionRanges(asset.mainExclusionRanges ?? [], allowed).ranges,
+    zoomSegments: clipZoomSegments(asset.zoomSegments ?? [], allowed).segments,
+  };
+}
+
+const BACKUP_INTERVAL_MS = 10 * 60_000;
+const BACKUP_KEEP_RECENT = 20;
+const BACKUP_KEEP_DAYS = 14;
+
+/** Local time, so a file name in the open dialog reads like the clock the user worked by. */
+function backupStamp(date = new Date()): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return [
+    [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join("-"),
+    [two(date.getHours()), two(date.getMinutes()), two(date.getSeconds())].join("-"),
+  ].join("_");
+}
+
+/** Newest copies plus the last copy of each recent day; the rest can go. `names` start with `backupStamp`. */
+export function expiredBackups(names: readonly string[]): string[] {
+  const newestFirst = [...names].sort().reverse();
+  const keep = new Set(newestFirst.slice(0, BACKUP_KEEP_RECENT));
+  const days = new Set<string>();
+  for (const name of newestFirst) {
+    const day = name.slice(0, 10);
+    if (days.has(day) || days.size >= BACKUP_KEEP_DAYS) continue;
+    days.add(day);
+    keep.add(name);
+  }
+  return newestFirst.filter((name) => !keep.has(name));
+}
+
+async function isFile(filePath: string): Promise<boolean> {
+  return stat(filePath).then(
+    (item) => item.isFile(),
+    () => false,
+  );
+}
+
+async function isDirectory(directory: string): Promise<boolean> {
+  return stat(directory).then(
+    (item) => item.isDirectory(),
+    () => false,
+  );
+}
+
+function sameProjectContent(left: ProjectManifest, right: ProjectManifest): boolean {
+  return isDeepStrictEqual(
+    JSON.parse(JSON.stringify({ ...left, updatedAt: "" })),
+    JSON.parse(JSON.stringify({ ...right, updatedAt: "" })),
+  );
 }
 
 export class ProjectStore {
@@ -695,6 +768,9 @@ export class ProjectStore {
   private generation = 0;
   private writeChain: Promise<void> = Promise.resolve();
   private activeProjectPath?: string;
+  /** The named project file could not be read at startup (usually its drive is unplugged); edits stay in the mirror. */
+  private detached?: { filePath: string; baseUpdatedAt: string };
+  private lastBackup?: { projectId: string; at: number };
   private startupRecoveryNotice?: string;
   private switchRecoveryPending = false;
   private undoStack: ProjectManifest[] = [];
@@ -704,11 +780,13 @@ export class ProjectStore {
   readonly manifestPath: string;
   readonly sessionPath: string;
   readonly switchJournalPath: string;
+  readonly backupRoot: string;
 
   constructor(private readonly dataRoot: string) {
     this.manifestPath = path.join(dataRoot, "projects", "default", "project.source-manifest.json");
     this.sessionPath = path.join(dataRoot, "projects", "active-project.json");
     this.switchJournalPath = path.join(dataRoot, "projects", "project-switch-journal.json");
+    this.backupRoot = path.join(dataRoot, "projects", "backups");
   }
 
   async initialize(): Promise<ProjectManifest> {
@@ -716,6 +794,7 @@ export class ProjectStore {
     const recoveredSwitch = await this.recoverInterruptedSwitch();
     this.switchRecoveryPending = false;
     let corruptManifestCopy: string | undefined;
+    let mirrorLoaded = false;
     try {
       const parsed: unknown = JSON.parse(await readFile(this.manifestPath, "utf8"));
       if (!looksLikeProject(parsed)) throw new Error("manifest schema 不相容");
@@ -744,6 +823,7 @@ export class ProjectStore {
             !Array.isArray(asset.zoomSegments) || asset.zoomSegments.some((segment) => !segment.enhancementPreset),
         );
       this.current = migrateProject(parsed);
+      mirrorLoaded = true;
       const demoted = demoteStaleConfirmedCues(this.current);
       if (migrated || demoted) {
         // Back up the untouched manifest before ANY rewrite, not only on a schema-number change.
@@ -768,33 +848,133 @@ export class ProjectStore {
     }
     // A broken session pointer or unreadable project file only means "no active project file".
     let reopened: { project: ProjectManifest; filePath: string } | undefined;
-    try {
-      const session = JSON.parse(await readFile(this.sessionPath, "utf8")) as { filePath?: unknown };
-      if (typeof session.filePath === "string" && session.filePath.trim()) {
-        const resolved = path.resolve(session.filePath);
-        reopened = { project: (await this.readProjectFile(resolved)).project, filePath: resolved };
+    let sessionNotice: string | undefined;
+    const session = await this.readSession();
+    this.detached = undefined;
+    this.activeProjectPath = undefined;
+    if (session) {
+      try {
+        reopened = { project: (await this.readProjectFile(session.filePath)).project, filePath: session.filePath };
+      } catch (error) {
+        if (mirrorLoaded) sessionNotice = await this.detachFromProjectFile(session, error);
       }
-    } catch {
-      reopened = undefined;
     }
     if (reopened) {
-      await this.writeProjectFile(this.manifestPath, reopened.project);
-      this.current = reopened.project;
-      this.activeProjectPath = reopened.filePath;
-    } else {
-      if (corruptManifestCopy) await this.writeProjectFile(this.manifestPath, this.current);
-      this.activeProjectPath = undefined;
-    }
+      sessionNotice = await this.adoptReopenedProject(
+        reopened,
+        mirrorLoaded ? this.current : undefined,
+        session?.baseUpdatedAt,
+      );
+    } else if (corruptManifestCopy) await this.writeProjectFile(this.manifestPath, this.current);
     this.startupRecoveryNotice = corruptManifestCopy
       ? reopened
         ? `內部專案清單已損毀，已從上次開啟的專案檔復原。損毀副本：${corruptManifestCopy}`
         : `內部專案清單已損毀，且找不到可復原的專案檔，已建立新專案。損毀副本：${corruptManifestCopy}`
-      : recoveredSwitch
-        ? "已復原上次中斷的專案切換，保留原專案。"
-        : undefined;
+      : (sessionNotice ?? (recoveredSwitch ? "已復原上次中斷的專案切換，保留原專案。" : undefined));
     this.generation += 1;
     this.clearHistory();
     return this.getProject();
+  }
+
+  private async readSession(): Promise<{ filePath: string; baseUpdatedAt?: string } | undefined> {
+    try {
+      const session = JSON.parse(await readFile(this.sessionPath, "utf8")) as Record<string, unknown> | null;
+      if (typeof session?.filePath !== "string" || !session.filePath.trim()) return undefined;
+      return {
+        filePath: path.resolve(session.filePath),
+        ...(typeof session.detachedBaseUpdatedAt === "string" ? { baseUpdatedAt: session.detachedBaseUpdatedAt } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Keeps working on the internal mirror while the named file is unreachable. The revision both copies still shared
+   * is recorded once, so the next start can tell which side changed instead of overwriting one with the other.
+   */
+  private async detachFromProjectFile(
+    session: { filePath: string; baseUpdatedAt?: string },
+    reason: unknown,
+  ): Promise<string> {
+    const baseUpdatedAt = session.baseUpdatedAt ?? this.current.updatedAt;
+    this.detached = { filePath: session.filePath, baseUpdatedAt };
+    if (!session.baseUpdatedAt)
+      await this.writeJsonFile(this.sessionPath, { filePath: session.filePath, detachedBaseUpdatedAt: baseUpdatedAt });
+    if (await isFile(session.filePath)) {
+      const detail = reason instanceof Error ? reason.message : String(reason);
+      return `專案檔目前無法使用：${session.filePath}（${detail}）現在開啟的是這台電腦上的同一份內容，請用「另存專案…」存成新檔。`;
+    }
+    return `找不到專案檔：${session.filePath}（可能是硬碟還沒接上）。現在開啟的是這台電腦上的同一份內容，修改會先存在這裡；接上硬碟後按「儲存專案」或重新啟動，就會寫回專案檔。`;
+  }
+
+  /** The named file is readable again: pick the side that changed, and never drop the other without a backup. */
+  private async adoptReopenedProject(
+    reopened: { project: ProjectManifest; filePath: string },
+    mirror: ProjectManifest | undefined,
+    baseUpdatedAt: string | undefined,
+  ): Promise<string | undefined> {
+    const differs = mirror !== undefined && !sameProjectContent(mirror, reopened.project);
+    const sameId = mirror?.id === reopened.project.id;
+    const mirrorChanged = differs && (baseUpdatedAt === undefined || mirror.updatedAt !== baseUpdatedAt);
+    const fileUnchanged = baseUpdatedAt !== undefined && reopened.project.updatedAt === baseUpdatedAt;
+    let notice: string | undefined;
+    if (mirror && mirrorChanged && sameId && fileUnchanged) {
+      await this.backupProject(reopened.project, "寫回前");
+      try {
+        await this.persistProject(mirror, reopened.filePath);
+      } catch (error) {
+        return this.detachFromProjectFile({ filePath: reopened.filePath, baseUpdatedAt }, error);
+      }
+      notice = `專案檔已接回，並寫入先前存在這台電腦的修改：${reopened.filePath}`;
+    } else {
+      if (mirror && mirrorChanged) {
+        const copy = await this.backupProject(mirror, "未合併");
+        if (sameId && copy && (baseUpdatedAt !== undefined || mirror.updatedAt > reopened.project.updatedAt))
+          notice = `已開啟專案檔的內容。這台電腦上另有一份不同的修改，已保留成備份「${path.basename(copy)}」，需要時用「檔案 → 從自動備份開啟…」取回。`;
+      }
+      await this.writeProjectFile(this.manifestPath, reopened.project);
+      this.current = reopened.project;
+    }
+    if (baseUpdatedAt !== undefined) await this.writeJsonFile(this.sessionPath, { filePath: reopened.filePath });
+    this.activeProjectPath = reopened.filePath;
+    return notice;
+  }
+
+  /** Best effort: a failed backup must never block the edit or the project switch it protects. */
+  private async backupProject(project: ProjectManifest, label?: string): Promise<string | undefined> {
+    if (!project.sources.length && !project.subtitleCues.length && !project.bgmTracks.length) return undefined;
+    const directory = this.backupDirectory(project.id);
+    const filePath = path.join(
+      directory,
+      `${backupStamp()}${label ? `-${label}-${randomUUID().slice(0, 4)}` : ""}.swproj`,
+    );
+    try {
+      await this.writeJsonFile(filePath, project);
+      const automatic = (await readdir(directory)).filter((name) => /^[\d_-]{19}\.swproj$/.test(name));
+      await Promise.all(expiredBackups(automatic).map((name) => rm(path.join(directory, name), { force: true })));
+      return filePath;
+    } catch (error) {
+      console.warn(`[project-store] 無法寫入自動備份：${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  }
+
+  /** Copies the state before an edit, at most once every ten minutes per project. */
+  private async backupBeforeEdit(): Promise<void> {
+    const now = Date.now();
+    const { id } = this.current;
+    if (this.lastBackup?.projectId === id && now - this.lastBackup.at < BACKUP_INTERVAL_MS) return;
+    this.lastBackup = { projectId: id, at: now };
+    await this.backupProject(this.current);
+  }
+
+  /** Project ids come from project files, so only a plain id may become a folder name. */
+  backupDirectory(projectId = this.current.id): string {
+    const safe = /^[A-Za-z0-9-]{1,64}$/.test(projectId)
+      ? projectId
+      : createHash("sha256").update(projectId).digest("hex").slice(0, 32);
+    return path.join(this.backupRoot, safe);
   }
 
   getProject(): ProjectManifest {
@@ -821,7 +1001,7 @@ export class ProjectStore {
   }
   getProjectFileState(): ProjectFileState {
     return {
-      filePath: this.activeProjectPath,
+      filePath: this.activeProjectPath ?? this.detached?.filePath,
       ...(this.startupRecoveryNotice ? { recoveryNotice: this.startupRecoveryNotice } : {}),
     };
   }
@@ -835,18 +1015,37 @@ export class ProjectStore {
 
   async saveProject(): Promise<ProjectFileResult> {
     const context = this.getProjectContext();
-    const filePath = this.activeProjectPath;
+    const filePath = this.activeProjectPath ?? this.detached?.filePath;
     if (!filePath) throw new Error("此專案尚未命名儲存，請先使用「另存專案」。");
     const project = await this.queueProjectFileOperation(async () => {
       if (!this.isCurrentProjectContext(context)) throw new StaleProjectContextError();
       const next = { ...clone(this.current), updatedAt: new Date().toISOString() };
-      await this.persistProject(next, this.activeProjectPath);
+      if (this.detached) await this.assertCanReattach(this.detached);
+      await this.persistProject(next, filePath);
+      if (this.detached) {
+        await this.writeJsonFile(this.sessionPath, { filePath });
+        this.activeProjectPath = filePath;
+        this.detached = undefined;
+      }
       const previous = this.getProject();
       this.current = next;
       this.emitChanged(previous, next, ["SETTINGS"]);
       return this.getProject();
     });
     return { project, filePath };
+  }
+
+  /** Saving to a file that was unreachable at startup must not overwrite work someone did there meanwhile. */
+  private async assertCanReattach(detached: { filePath: string; baseUpdatedAt: string }): Promise<void> {
+    const { filePath, baseUpdatedAt } = detached;
+    if (!(await isFile(filePath))) {
+      if (await isDirectory(path.dirname(filePath))) return; // The file was moved or deleted; write it again.
+      throw new Error(`還找不到專案檔的位置：${filePath}。修改已存在這台電腦，接上硬碟後再按一次「儲存專案」。`);
+    }
+    const file = (await this.readProjectFile(filePath)).project;
+    if (file.id !== this.current.id || file.updatedAt !== baseUpdatedAt)
+      throw new Error("專案檔在別的地方被改過，沒有覆蓋它。請用「另存專案…」把目前內容存成新檔。");
+    await this.backupProject(file, "寫回前");
   }
 
   async saveProjectAs(filePath: string, projectName: string): Promise<ProjectFileResult> {
@@ -860,7 +1059,8 @@ export class ProjectStore {
       await this.assertExternalProjectPath(resolved);
       await assertOutputPathNotProtected(resolved, protectedProjectPaths(this.current));
       // Saving to a different path forks the project: output/resume and subtitle keys must not collide.
-      const fork = this.activeProjectPath !== undefined && !sameProjectFilePath(this.activeProjectPath, resolved);
+      const namedPath = this.activeProjectPath ?? this.detached?.filePath;
+      const fork = namedPath !== undefined && !sameProjectFilePath(namedPath, resolved);
       const next = {
         ...clone(this.current),
         ...(fork ? { id: randomUUID(), createdAt: new Date().toISOString() } : {}),
@@ -875,6 +1075,7 @@ export class ProjectStore {
       const previous = this.getProject();
       this.current = next;
       this.activeProjectPath = resolved;
+      this.detached = undefined;
       this.generation += 1;
       this.clearHistory();
       this.emitChanged(previous, next, ["SETTINGS"]);
@@ -890,6 +1091,7 @@ export class ProjectStore {
   async newProject(): Promise<NewProjectResult> {
     const project = await this.queueProjectFileOperation(async () => {
       const next = createProject();
+      if (!this.activeProjectPath) await this.backupProject(this.current);
       // An empty session pointer is ignored by initialize(), so a restart will not reopen the old file.
       await this.writeJsonFilesTogether([
         { filePath: this.manifestPath, value: next },
@@ -898,9 +1100,42 @@ export class ProjectStore {
       const previous = this.getProject();
       this.current = next;
       this.activeProjectPath = undefined;
+      this.detached = undefined;
       this.generation += 1;
       this.clearHistory();
       this.emitChanged(previous, next, [
+        "SOURCES",
+        "MAIN_TIMELINE",
+        "INTRO_TIMELINE",
+        "BGM",
+        "SUBTITLES",
+        "AI_CONTEXT",
+        "SETTINGS",
+      ]);
+      return this.getProject();
+    });
+    return { project, filePath: undefined };
+  }
+
+  /**
+   * Opens a copy as an unnamed project. The named project file is not touched until the user picks 另存, so looking
+   * at an old backup can never destroy newer work.
+   */
+  async openBackup(filePath: string): Promise<NewProjectResult> {
+    const project = await this.queueProjectFileOperation(async () => {
+      const { project: opened } = await this.readProjectFile(path.resolve(filePath), true);
+      await this.backupProject(this.current);
+      await this.writeJsonFilesTogether([
+        { filePath: this.manifestPath, value: opened },
+        { filePath: this.sessionPath, value: {} },
+      ]);
+      const previous = this.getProject();
+      this.current = opened;
+      this.activeProjectPath = undefined;
+      this.detached = undefined;
+      this.generation += 1;
+      this.clearHistory();
+      this.emitChanged(previous, opened, [
         "SOURCES",
         "MAIN_TIMELINE",
         "INTRO_TIMELINE",
@@ -921,6 +1156,7 @@ export class ProjectStore {
       const read = await this.readProjectFile(resolved);
       const opened = read.project;
       backupPath = read.backupPath;
+      if (!this.activeProjectPath) await this.backupProject(this.current);
       await this.writeJsonFilesTogether([
         { filePath: this.manifestPath, value: opened },
         { filePath: this.sessionPath, value: { filePath: resolved } },
@@ -928,6 +1164,7 @@ export class ProjectStore {
       const previous = this.getProject();
       this.current = opened;
       this.activeProjectPath = resolved;
+      this.detached = undefined;
       this.generation += 1;
       this.clearHistory();
       this.emitChanged(previous, opened, [
@@ -1036,7 +1273,7 @@ export class ProjectStore {
       }
       // An older concurrent probe failure must not downgrade already available metadata.
       if (patch.metadataState === "FAILED" && existing.metadataState === "READY") return existing;
-      const updated = { ...existing, ...patch };
+      const updated = fitEditsToDuration({ ...existing, ...patch });
       project.sources[index] = updated;
       const changedSource =
         existing.sizeBytes !== updated.sizeBytes ||
@@ -1044,7 +1281,7 @@ export class ProjectStore {
         Boolean(
           existing.sourceFileVersion &&
           updated.sourceFileVersion &&
-          !sameFileVersion(existing.sourceFileVersion, updated.sourceFileVersion),
+          !sameFileContent(existing.sourceFileVersion, updated.sourceFileVersion),
         );
       const changedDuration =
         existing.kind === "VIDEO" &&
@@ -2142,7 +2379,7 @@ export class ProjectStore {
       updatedAt: next.updatedAt,
       changedSections: sections,
       project: clone(next),
-      filePath: this.activeProjectPath,
+      filePath: this.activeProjectPath ?? this.detached?.filePath,
     };
     // The file and in-memory state are already committed. A subscriber must not
     // turn a successful edit into an error or prevent remaining listeners from updating.
@@ -2299,6 +2536,9 @@ export class ProjectStore {
 
   /** The app's mirrors and journal are not independently named projects. */
   private async assertExternalProjectPath(filePath: string): Promise<void> {
+    const insideBackups = path.relative(this.backupRoot, path.resolve(filePath));
+    if (insideBackups && !insideBackups.startsWith("..") && !path.isAbsolute(insideBackups))
+      throw new Error("這是自動備份，請改用「檔案 → 從自動備份開啟…」，再另存成專案檔。");
     await assertOutputPathNotProtected(filePath, [
       { label: "內部專案清單", path: this.manifestPath },
       { label: "內部工作階段記錄", path: this.sessionPath },
@@ -2306,8 +2546,11 @@ export class ProjectStore {
     ]);
   }
 
-  private async readProjectFile(filePath: string): Promise<{ project: ProjectManifest; backupPath?: string }> {
-    await this.assertExternalProjectPath(filePath);
+  private async readProjectFile(
+    filePath: string,
+    allowBackup = false,
+  ): Promise<{ project: ProjectManifest; backupPath?: string }> {
+    if (!allowBackup) await this.assertExternalProjectPath(filePath);
     let parsed: unknown;
     try {
       parsed = JSON.parse(await readFile(filePath, "utf8"));
@@ -2330,6 +2573,7 @@ export class ProjectStore {
       await this.assertExternalProjectPath(explicitPath);
       await assertOutputPathNotProtected(explicitPath, protectedProjectPaths(project));
     }
+    await this.backupBeforeEdit();
     const writes = explicitPath ? [{ filePath: explicitPath, value: project }] : [];
     await this.writeJsonFilesTogether([...writes, { filePath: this.manifestPath, value: project }]);
   }
@@ -2379,12 +2623,15 @@ export class ProjectStore {
     )
       throw new Error("專案切換復原記錄包含未預期的檔案，未改動任何專案檔。");
     // Refuse to overwrite a file changed independently since the interrupted transaction.
+    const recoverable: typeof journal = [];
     for (const entry of journal) {
       const current = (await readTextIfExists(entry.filePath)) ?? null;
-      if (current !== entry.previous && current !== entry.next)
-        throw new Error(`專案切換復原時發現外部修改，已保留檔案：${entry.filePath}`);
+      if (current === entry.previous || current === entry.next) recoverable.push(entry);
+      // The user's own file: its drive is unplugged, or it was edited elsewhere. Leave it alone and roll back only
+      // the internal copies; initialize() then compares both sides. Throwing here left the app without a window.
+      else if (entry !== external) throw new Error(`專案切換復原時發現外部修改，已保留檔案：${entry.filePath}`);
     }
-    for (const entry of [...journal].reverse()) {
+    for (const entry of recoverable.reverse()) {
       const current = (await readTextIfExists(entry.filePath)) ?? null;
       if (current === entry.previous) continue;
       if (entry.previous === null) await rm(entry.filePath, { force: true });

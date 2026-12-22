@@ -9,13 +9,16 @@ import type {
   MainStartCardOptions,
   PreviewRenderPurpose,
   PreviewResolution,
+  ProjectManifest,
   RenderClipSelection,
   RenderVideoCodec,
   RenderTempLocationConfig,
   SourceAsset,
   SubtitleBurnInOptions,
   TransitionDurationSec,
+  RenderResumeOffer,
 } from "../../../shared/domain";
+import { isTooShortForTransition, missingDurationMessage, tooShortClipMessage } from "../../../shared/timeline-plan";
 import { userErrorMessage } from "../../user-error";
 
 export type RenderResourceProfile = "LOW_DISK" | "BALANCED" | "HIGH_SPEED";
@@ -88,6 +91,25 @@ export function estimateItemsDurationMs(items: readonly RenderItem[], transition
     items.reduce((sum, item) => sum + item.outMs - item.inMs, 0) -
       transitionSeconds * 1000 * Math.max(0, items.length - 1),
   );
+}
+
+/** The reason this output cannot start, checked before the user presses 開始輸出. */
+export function outputBlocker(input: {
+  project: ProjectManifest | undefined;
+  isMain: boolean;
+  renderItems: readonly RenderItem[];
+  transitionSeconds: number;
+  generatesStartCard: boolean;
+}): string | undefined {
+  const { project, isMain, renderItems, transitionSeconds, generatesStartCard } = input;
+  const missing = isMain && project ? missingDurationMessage(project) : undefined;
+  if (missing) return missing;
+  if (renderItems.length + (generatesStartCard ? 1 : 0) < 2) return undefined;
+  const transitionMs = transitionSeconds * 1000;
+  const index = renderItems.findIndex((item) => isTooShortForTransition(item.outMs - item.inMs, transitionMs));
+  if (index < 0) return undefined;
+  const item = renderItems[index];
+  return tooShortClipMessage(index + 1, item.fileName, item.outMs - item.inMs, transitionMs);
 }
 
 /** Adds the generated main-start card (and its transition effect) when an intro is prepended to the main render. */
@@ -183,6 +205,20 @@ export function remoteWarningPrompt(warnings: readonly string[]): string {
     ...warnings.map((item) => `• ${item}`),
     "",
     "仍要準備給 iPhone 啟動嗎？",
+  ].join("\n");
+}
+
+/** Shown after a cancel that kept finished segments, so the user knows both how to continue and how to free disk. */
+export function cancelledWithProgressMessage(offer: RenderResumeOffer): string {
+  return `已取消輸出，並保留 ${offer.completedSegmentCount} 個完成片段。可按「從上次進度繼續」；不需要時按「捨棄舊進度」釋放磁碟空間。`;
+}
+
+/** A new job replaces the unfinished one when the picture differs, so ask before its finished segments are lost. */
+export function replaceResumePrompt(offer: RenderResumeOffer): string {
+  return [
+    `上次的輸出還沒完成，已保留 ${offer.completedSegmentCount} 個片段。`,
+    "剪輯內容和輸出設定都沒改時，這次會自動沿用這些片段。",
+    "如果有改，舊片段會被刪除，從頭開始轉檔。",
   ].join("\n");
 }
 

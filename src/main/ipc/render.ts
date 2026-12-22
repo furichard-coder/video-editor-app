@@ -754,7 +754,7 @@ export function registerRenderIpc(deps: RenderIpcDeps): RenderIpcStatus {
       );
       await registerCompletedRender(outputHistory, result, store.getProject().name, store.getProject().id);
       finishBackgroundJob(backgroundJobId, result.cancelled ? "CANCELLED" : "COMPLETED", {
-        detail: result.cancelled ? "使用者取消，已清除本次續轉工作" : result.outputPath,
+        detail: result.cancelled ? "使用者取消，已保留可播放結尾與完成片段" : result.outputPath,
       });
       concatJobs.finish(job, result.cancelled ? "CANCELLED" : "COMPLETED");
       renderCommands.markTerminal(result);

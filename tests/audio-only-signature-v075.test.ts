@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { finalInsertionAudioSignature, pictureBaseRenderSignature } from "../src/main/services/concat-render";
+import {
+  checkpointHoldsSamePicture,
+  finalInsertionAudioSignature,
+  legacyPictureBaseRenderSignature,
+  pictureBaseRenderSignature,
+} from "../src/main/services/concat-render";
 import type { ConcatRenderRequest, InsertionAudioPlan, ProjectManifest } from "../src/shared/domain";
 
 const request = {
@@ -116,5 +121,22 @@ describe("v0.75 audio-only checkpoint signatures", () => {
       estimatedPeakDiskBytes: 200,
     });
     expect(fallback).toBe(original);
+  });
+
+  it("does not re-key picture media when only free RAM or the resource limits change", () => {
+    const policy = (renderRamBudgetBytes: number) => ({ maxVisualInputsPerStage: 6, renderRamBudgetBytes }) as never;
+    const busy = { ...request, runtimePolicy: policy(4 * 1024 ** 3), maximumRenderRamGiB: 8 };
+    const idle = { ...request, runtimePolicy: policy(9 * 1024 ** 3), maximumRenderRamGiB: 16 };
+    expect(pictureBaseRenderSignature(project, idle)).toBe(pictureBaseRenderSignature(project, busy));
+
+    // An unfinished job written by an older version hashed the limits; it is still the same picture.
+    const older = {
+      request: busy,
+      projectUpdatedAt: "an earlier revision",
+      pictureBaseSignature: legacyPictureBaseRenderSignature(project, busy),
+    };
+    expect(older.pictureBaseSignature).not.toBe(pictureBaseRenderSignature(project, idle));
+    expect(checkpointHoldsSamePicture(project, idle, older)).toBe(true);
+    expect(checkpointHoldsSamePicture(project, { ...idle, resolution: "4K" }, older)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import {
   Clapperboard,
   FilePlus,
   FolderOpen,
+  History,
   Library,
   LoaderCircle,
   Monitor,
@@ -82,6 +83,12 @@ export function FileMenu({
     },
     { id: "save-as", label: "另存專案…", icon: <SaveAll {...ICON} />, onSelect: () => void onSave(true) },
     { id: "open", label: "開啟舊專案…", icon: <FolderOpen {...ICON} />, onSelect: () => onRequestLeave("OPEN") },
+    {
+      id: "open-backup",
+      label: "從自動備份開啟…",
+      icon: <History {...ICON} />,
+      onSelect: () => onRequestLeave("OPEN_BACKUP"),
+    },
   ];
 
   return (

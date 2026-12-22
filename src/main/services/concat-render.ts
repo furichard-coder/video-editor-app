@@ -3,6 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  findClipsTooShortForTransition,
+  missingDurationMessage,
+  tooShortClipMessage,
+} from "../../shared/timeline-plan";
 import type {
   AudioProtectionOptions,
   BgmScopeSelection,
@@ -1537,6 +1542,19 @@ function projectWithoutInsertionAudio(project: ProjectManifest): unknown {
 
 /** Stable signature for picture plus timeline-correct source audio. All post-mix gates/BGM/SFX/final DSP are excluded. */
 export function pictureBaseRenderSignature(project: ProjectManifest, request: ConcatRenderRequest): string {
+  // Machine limits are not picture content: `runtimePolicy` is derived from the RAM that happens to be free, so
+  // keeping it here re-keyed (and discarded) finished segments between two runs of the same project.
+  const {
+    runtimePolicy: _runtimePolicy,
+    maximumRenderRamGiB: _maximumRenderRamGiB,
+    maximumRenderTempGiB: _maximumRenderTempGiB,
+    ...pictureRequest
+  } = request;
+  return legacyPictureBaseRenderSignature(project, pictureRequest);
+}
+
+/** The v0.82–v0.88 hash, which also covered machine limits. Only used to recognise checkpoints written by them. */
+export function legacyPictureBaseRenderSignature(project: ProjectManifest, request: ConcatRenderRequest): string {
   const {
     outputToken: _outputToken,
     resourceWarningAcknowledged: _ack,
@@ -1563,6 +1581,36 @@ export function pictureBaseRenderSignature(project: ProjectManifest, request: Co
     )
     .digest("hex")
     .toUpperCase();
+}
+
+/** True when an unfinished job holds the picture this request would render again. */
+export function checkpointHoldsSamePicture(
+  project: ProjectManifest,
+  request: ConcatRenderRequest,
+  checkpoint: Pick<RenderCheckpointRecord, "pictureBaseSignature" | "projectUpdatedAt" | "request">,
+): boolean {
+  const current = pictureBaseRenderSignature(project, request);
+  if (checkpoint.pictureBaseSignature) {
+    if (checkpoint.pictureBaseSignature === current) return true;
+    const { runtimePolicy, maximumRenderRamGiB, maximumRenderTempGiB } = checkpoint.request;
+    const legacyRequest = { ...request, runtimePolicy, maximumRenderRamGiB, maximumRenderTempGiB };
+    if (checkpoint.pictureBaseSignature === legacyPictureBaseRenderSignature(project, legacyRequest)) return true;
+  }
+  // v0.79/v0.80 included TEMP paths in the picture hash. The same project revision with the same canonical
+  // picture request (excluding storage settings and machine limits) is still the same picture.
+  return (
+    checkpoint.projectUpdatedAt === project.updatedAt &&
+    pictureBaseRenderSignature(project, checkpoint.request) === current
+  );
+}
+
+/** A cancelled job may already have published a playable partial at its path; never aim the resume at that file. */
+function freeResumeOutputPath(outputPath: string): string {
+  const { dir, name, ext } = path.parse(outputPath);
+  for (let index = 1; ; index += 1) {
+    const candidate = path.join(dir, `${name}-續轉${index === 1 ? "" : index}${ext}`);
+    if (!existsSync(candidate)) return candidate;
+  }
 }
 
 export function finalInsertionAudioSignature(
@@ -1742,7 +1790,10 @@ export class ConcatRenderService {
           }),
         )
       ).every(Boolean);
-    const pictureProvenSame = sourceContinuity && checkpoint.pictureBaseSignature === currentPictureSignature;
+    const pictureProvenSame =
+      sourceContinuity &&
+      Boolean(checkpoint.pictureBaseSignature) &&
+      checkpointHoldsSamePicture(project, checkpoint.request, { ...checkpoint, projectUpdatedAt: "" });
     const maximumInputs = checkpoint.request.runtimePolicy?.maxVisualInputsPerStage ?? 10;
     const expectedLegacyIds = legacyLevelOneIdsForProject(project, checkpoint.request, maximumInputs);
     const completedLevelOne = checkpoint.segments
@@ -3177,6 +3228,20 @@ export class ConcatRenderService {
     const introTargetDurationMs = project.introTargetDurationMs ?? DEFAULT_INTRO_TARGET_DURATION_MS;
     const outputIntroSegments = introSegmentsForOutput(project.introSegments, project.introSegmentMaxDurationMs);
     if (purpose === "CONCAT") {
+      // Without this check an unread clip simply disappears from the finished video.
+      const missingDuration = missingDurationMessage(project);
+      if (missingDuration) throw new Error(missingDuration);
+      const transitionMs = request.transitionSeconds * 1000;
+      const [tooShort] = findClipsTooShortForTransition(project, transitionMs, { includeIntro: request.prependIntro });
+      if (tooShort)
+        throw new Error(
+          tooShortClipMessage(
+            tooShort.index + 1,
+            project.sources.find((asset) => asset.id === tooShort.assetId)?.fileName ?? tooShort.assetId,
+            tooShort.durationMs,
+            transitionMs,
+          ),
+        );
       const introPrefix = request.prependIntro ? outputIntroSegments : [];
       if (request.prependIntro) {
         if (!introPrefix.length) throw new Error("已選擇自動串接片頭，但目前沒有已確認的 Intro 片段。");
@@ -3654,7 +3719,18 @@ export class ConcatRenderService {
     let filterScriptPath = "";
     let audioPartialPath = "";
     let audioFilterScriptPath = "";
+    const existing = await this.checkpoints.load(currentProject.id);
+    const existingHoldsSamePicture = Boolean(existing && checkpointHoldsSamePicture(currentProject, request, existing));
     const runtimePolicy = runtimePolicyFor(request, inputs.length);
+    // Segments are keyed by how clips were grouped. Keep the grouping of the unfinished job, or a different
+    // amount of free RAM would make every finished segment unusable.
+    const storedStageInputs = existing?.request.runtimePolicy?.maxVisualInputsPerStage;
+    if (
+      existingHoldsSamePicture &&
+      storedStageInputs &&
+      existing!.segments.some((segment) => segment.status === "COMPLETED")
+    )
+      runtimePolicy.maxVisualInputsPerStage = Math.max(3, Math.min(16, Math.floor(storedStageInputs)));
     request.runtimePolicy = runtimePolicy;
     if (request.segmentedSinglePass === undefined && process.env.SCENERYWALKER_SEGMENTED_RENDER === "1")
       request.segmentedSinglePass = true;
@@ -3673,7 +3749,6 @@ export class ConcatRenderService {
     let resumeRequiresSegmentValidation = false;
     let resumeStoredPictureSignature: string | undefined;
     let resumeStoredProjectUpdatedAt: string | undefined;
-    const existing = await this.checkpoints.load(currentProject.id);
     if (request.resumeCheckpointId) {
       checkpoint = existing;
       if (!checkpoint || checkpoint.checkpointId !== request.resumeCheckpointId)
@@ -3683,13 +3758,7 @@ export class ConcatRenderService {
       const originalSignatureMatches = checkpoint.pictureBaseSignature
         ? checkpoint.pictureBaseSignature === pictureBaseSignature
         : checkpoint.signature === signature && checkpoint.projectUpdatedAt === currentProject.updatedAt;
-      // v0.79/v0.80 included TEMP paths in the picture hash. Permit a
-      // copy-on-write continuation when the project revision is unchanged and
-      // the canonical picture request (excluding only storage settings) matches.
-      const samePictureAfterTempChange =
-        checkpoint.projectUpdatedAt === currentProject.updatedAt &&
-        pictureBaseRenderSignature(currentProject, checkpoint.request) === pictureBaseSignature;
-      resumeRequiresSegmentValidation = !originalSignatureMatches && !samePictureAfterTempChange;
+      resumeRequiresSegmentValidation = !originalSignatureMatches && !existingHoldsSamePicture;
       if (checkpoint.pictureBaseSignature && !resumeRequiresSegmentValidation) {
         // Keep the verified legacy base-master key. Re-keying would discard a
         // reusable picture master and could re-encode many hours of video.
@@ -3702,10 +3771,7 @@ export class ConcatRenderService {
         );
       }
     } else if (existing) {
-      const samePictureAfterTempChange =
-        existing.projectUpdatedAt === currentProject.updatedAt &&
-        pictureBaseRenderSignature(currentProject, existing.request) === pictureBaseSignature;
-      if (existing.pictureBaseSignature !== pictureBaseSignature && !samePictureAfterTempChange) {
+      if (!existingHoldsSamePicture) {
         // Never delete a pre-v0.82 recovery checkpoint merely because a broad
         // legacy hash changed. A new v0.82 record is written beside it; only a
         // v0.82-owned superseded job may be cleaned through the normal path.
@@ -4629,7 +4695,15 @@ export class ConcatRenderService {
       // The final output is already committed and validated. An inaccessible
       // state/TEMP volume must not turn it into a failed render or rewrite an
       // already completed checkpoint as FAILED.
-      if (checkpoint)
+      if (checkpoint && cancelled && checkpoint.segments.some((segment) => segment.status === "COMPLETED")) {
+        // The user stopped during the final join: only a playable beginning was published, so the finished
+        // segments are still needed to continue.
+        checkpoint.outputPath = freeResumeOutputPath(outputPath);
+        checkpoint.lastError = "上次由使用者取消；已完成的片段都保留，可從這裡繼續。";
+        await this.checkpoints.save(checkpoint).catch((error: unknown) => {
+          console.warn("已取消輸出，但無法更新續轉資料。", error);
+        });
+      } else if (checkpoint)
         await this.checkpoints.complete(currentProject.id, checkpoint.checkpointId).catch((error: unknown) => {
           console.warn("影片已完成，但無法清理續轉資料。", error);
         });
@@ -4663,7 +4737,15 @@ export class ConcatRenderService {
           enospc,
           stage: existsSync(audioPartialPath) ? "FINAL_AUDIO_MUX" : existsSync(partialPath) ? "BASE_MASTER" : "UNKNOWN",
         });
-        if (error instanceof DOMException && error.name === "AbortError") {
+        const userCancelled = error instanceof DOMException && error.name === "AbortError";
+        const completedSegmentCount = checkpoint.segments.filter((segment) => segment.status === "COMPLETED").length;
+        if (userCancelled && completedSegmentCount > 0) {
+          // Cancelling stops the job; it must not throw away hours of finished segments.
+          // 「捨棄舊進度」 is the explicit way to delete them.
+          checkpoint.concatStatus = "PENDING";
+          checkpoint.lastError = `上次由使用者取消；已保留 ${completedSegmentCount} 個完成片段，可從這裡繼續。`;
+          await this.checkpoints.save(checkpoint);
+        } else if (userCancelled) {
           await this.checkpoints.discard(currentProject.id, checkpoint.checkpointId);
         } else {
           if (diskPause || enospc) {

@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { ProjectManifest, SubtitleCueReviewStatus } from "../../shared/domain";
+import type { ProjectManifest, SubtitleCueReviewStatus, UserPreferences } from "../../shared/domain";
 import { buildTimelinePlan } from "../../shared/timeline-plan";
 import { formatDuration } from "../format";
 
@@ -24,17 +24,42 @@ export interface TimelineOverviewModel {
   cues: OverviewBlock[];
 }
 
+/** The output settings that decide where the music starts. */
+export type OverviewOutputDefaults = Pick<UserPreferences["renderDefaults"], "prependIntro" | "mainBgmScopes">;
+
+/** Same placement as the renderer's `selectBgmTracksForScopes`: one continuous mix from 0 when both scopes are on. */
+function overviewBgm(
+  project: ProjectManifest,
+  mainOriginMs: number,
+  output: OverviewOutputDefaults | undefined,
+): OverviewBlock[] {
+  const scopes = { intro: true, main: true, ...(output?.mainBgmScopes ?? {}) };
+  const withIntro = output?.prependIntro === true && project.introSegments.length > 0;
+  const intro = withIntro && scopes.intro;
+  if (output && !intro && !scopes.main) return [];
+  const originMs = intro ? 0 : mainOriginMs;
+  const limitMs = intro && !scopes.main ? mainOriginMs : Infinity;
+  return project.bgmTracks.flatMap((track) => {
+    const startMs = originMs + track.timelineInMs;
+    const endMs = Math.min(originMs + track.timelineOutMs, limitMs);
+    return endMs > startMs ? [{ key: track.id, startMs, endMs, label: track.fileName }] : [];
+  });
+}
+
 /**
- * One axis from `buildTimelinePlan` with the intro: 片頭 first, then 正片 (starting at its outputStartMs). BGM and MAIN cues live on the
- * 正片 clock, INTRO cues on the 片頭 clock; both are shifted onto the shared axis here.
+ * One axis from `buildTimelinePlan` with the intro: 片頭 first, then 正片 (starting at its outputStartMs). MAIN cues live on the
+ * 正片 clock, INTRO cues on the 片頭 clock; both are shifted onto the shared axis here. BGM follows the output settings.
  */
-export function buildTimelineOverview(project: ProjectManifest): TimelineOverviewModel {
+export function buildTimelineOverview(
+  project: ProjectManifest,
+  output?: OverviewOutputDefaults,
+): TimelineOverviewModel {
   const assets = new Map(project.sources.map((asset) => [asset.id, asset] as const));
   const anchors = new Map((project.mediaInsertions ?? []).map((item) => [item.id, item.anchorVideoAssetId] as const));
   // The same plan the renderer uses (intro + main with the project's transition), so boundaries match the output.
   const plan = buildTimelinePlan(project, { includeIntro: true, transitionSeconds: project.timelineTransitionSeconds });
   const firstMain = plan.clips.find((clip) => clip.scope === "MAIN");
-  // BGM and MAIN cues start at the first main clip; INTRO cues at 0.
+  // MAIN cues start at the first main clip; INTRO cues at 0.
   const mainOriginMs = firstMain?.outputStartMs ?? plan.durationMs;
   const clipBlock = (clip: (typeof plan.clips)[number], index: number): OverviewBlock => {
     const asset = assets.get(clip.assetId);
@@ -53,12 +78,7 @@ export function buildTimelineOverview(project: ProjectManifest): TimelineOvervie
     introMs: mainOriginMs,
     intro: blocks.filter(([scope]) => scope === "INTRO").map(([, block]) => block),
     main: blocks.filter(([scope]) => scope === "MAIN").map(([, block]) => block),
-    bgm: project.bgmTracks.map((track) => ({
-      key: track.id,
-      startMs: mainOriginMs + track.timelineInMs,
-      endMs: mainOriginMs + track.timelineOutMs,
-      label: track.fileName,
-    })),
+    bgm: overviewBgm(project, mainOriginMs, output),
     cues: project.subtitleCues.map((cue) => {
       const offset = cue.timelineScope === "INTRO" ? 0 : mainOriginMs;
       return {
@@ -101,6 +121,7 @@ function readExpanded(): boolean {
 
 interface Props {
   project: ProjectManifest;
+  output?: OverviewOutputDefaults;
   onSelectAsset(assetId: string): void;
   /** Opens the 字幕 step (no cue-level deep link exists yet). */
   onOpenCue(cueId: string): void;
@@ -149,9 +170,9 @@ function Track({
 }
 
 /** Read-only overview of the concatenated output (no waveforms, no editing). */
-export function ConcatTimeline({ project, onSelectAsset, onOpenCue }: Props) {
+export function ConcatTimeline({ project, output, onSelectAsset, onOpenCue }: Props) {
   const [expanded, setExpanded] = useState(readExpanded);
-  const model = useMemo(() => buildTimelineOverview(project), [project]);
+  const model = useMemo(() => buildTimelineOverview(project, output), [project, output]);
   const ticks = useMemo(() => rulerTicks(model.totalMs), [model.totalMs]);
   if (model.main.length === 0 && model.intro.length === 0) return null;
   const toggle = () => {

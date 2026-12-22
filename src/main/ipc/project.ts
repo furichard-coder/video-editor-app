@@ -1,3 +1,4 @@
+import { mkdir } from "node:fs/promises";
 import { dialog, BrowserWindow, app } from "electron";
 import path from "node:path";
 import type {
@@ -164,6 +165,24 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
       await userPreferences.rememberDirectory("PROJECT", result.filePaths[0]);
       return await store.openProject(result.filePaths[0]);
     });
+  });
+  ipcMain.handle("project:open-backup", async (event) => {
+    assertNoRunningProjectJobs();
+    const context = store.getProjectContext();
+    const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+    const directory = store.backupDirectory();
+    await mkdir(directory, { recursive: true });
+    const options: Electron.OpenDialogOptions = {
+      title: "從自動備份開啟（檔名是備份時間）",
+      defaultPath: directory,
+      properties: ["openFile"],
+      filters: [{ name: "SceneryWalker 專案備份", extensions: ["swproj"] }],
+    };
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths[0]) return null;
+    assertNoRunningProjectJobs(); // Dialogs may remain open while new work starts.
+    if (!store.isCurrentProjectContext(context)) throw new Error("專案已切換，請重新選擇要開啟的備份。");
+    return admission.runProjectSwitch(() => store.openBackup(result.filePaths[0]));
   });
   ipcMain.handle("source:choose-files", (event) => runImport(event, "FILES"));
   ipcMain.handle("source:choose-folder", (event) => runImport(event, "FOLDER"));

@@ -49,12 +49,19 @@ function normalizeAddress(value?: string): string {
   return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
 }
 
+/** 100.64.0.0/10: the address a computer or phone has on its private, encrypted Tailscale network. */
+export function isTailscaleAddress(value?: string): boolean {
+  const match = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(normalizeAddress(value));
+  return Boolean(match && Number(match[1]) >= 64 && Number(match[1]) <= 127);
+}
+
 export function isPrivateLanAddress(value?: string): boolean {
   const address = normalizeAddress(value);
   if (address === "127.0.0.1" || address === "::1") return true;
   if (/^10\./.test(address) || /^192\.168\./.test(address)) return true;
   const match = /^172\.(\d{1,3})\./.exec(address);
   if (match && Number(match[1]) >= 16 && Number(match[1]) <= 31) return true;
+  if (isTailscaleAddress(address)) return true;
   return /^169\.254\./.test(address) || /^f[cd][0-9a-f]{2}:/i.test(address);
 }
 
@@ -68,6 +75,23 @@ function lanAddresses(): string[] {
   }
   const priority = (address: string) => (address.startsWith("192.168.") ? 0 : address.startsWith("10.") ? 1 : 2);
   return [...result].sort((left, right) => priority(left) - priority(right) || left.localeCompare(right));
+}
+
+/** One home-network address, then the Tailscale one for use away from home; each gets its own listener and QR code. */
+export function remoteListenAddresses(available = lanAddresses()): string[] {
+  const home = available.find((address) => !isTailscaleAddress(address));
+  const outside = available.find((address) => isTailscaleAddress(address));
+  return [home, outside].filter((address) => address !== undefined);
+}
+
+function listen(server: Server, port: number, address: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, address, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
 }
 
 function json(response: ServerResponse, status: number, body: unknown): void {
@@ -136,11 +160,13 @@ async function readJsonBody(request: IncomingMessage): Promise<Record<string, un
 
 export class RemoteControlServer {
   private server?: Server;
+  private outsideServer?: Server;
   private pairing?: PairingSecret;
   private rawPairingToken?: string;
   private port?: number;
   private addresses: string[] = [];
   private qrDataUrl?: string;
+  private outsideQrDataUrl?: string;
   private pairingExpiryTimer?: ReturnType<typeof setTimeout>;
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly clients = new Map<ServerResponse, SessionRecord>();
@@ -153,7 +179,10 @@ export class RemoteControlServer {
   private unsubscribe?: () => void;
   private statusListener?: (status: RemoteControlStatus) => void;
 
-  constructor(private readonly renderState: RenderCommandState) {}
+  constructor(
+    private readonly renderState: RenderCommandState,
+    private readonly findAddresses: () => string[] = remoteListenAddresses,
+  ) {}
 
   setStatusListener(listener: (status: RemoteControlStatus) => void): void {
     this.statusListener = listener;
@@ -184,19 +213,25 @@ export class RemoteControlServer {
 
   private async startNow(): Promise<RemoteControlStatus> {
     if (this.server) return this.status();
-    // The HTTP listener binds only one address; do not advertise other unusable interfaces.
-    this.addresses = lanAddresses().slice(0, 1);
+    // Only advertise addresses that really have a listener.
+    const [address, outsideAddress] = this.findAddresses();
+    this.addresses = address ? [address] : [];
     const server = createServer((request, response) => void this.handle(request, response));
     this.server = server;
     try {
-      await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(0, this.addresses[0] ?? "127.0.0.1", () => {
-          server.off("error", reject);
-          resolve();
-        });
-      });
+      await listen(server, 0, address ?? "127.0.0.1");
       this.port = (server.address() as { port: number }).port;
+      if (outsideAddress) {
+        const outside = createServer((request, response) => void this.handle(request, response));
+        try {
+          await listen(outside, this.port, outsideAddress);
+          this.outsideServer = outside;
+          this.addresses.push(outsideAddress);
+        } catch (error) {
+          // Tailscale may be signed out; the home network must keep working.
+          console.warn("無法在 Tailscale 位址啟動遠端控制。", error);
+        }
+      }
       this.unsubscribe = this.renderState.subscribe((snapshot) => this.broadcast(snapshot));
       await this.rotatePairingNow();
       return this.status();
@@ -231,9 +266,11 @@ export class RemoteControlServer {
     this.pairingExpiryTimer = undefined;
     this.rawPairingToken = undefined;
     this.qrDataUrl = undefined;
-    const server = this.server;
+    const servers = [this.server, this.outsideServer].filter((server) => server !== undefined);
     this.server = undefined;
-    if (server) await closeServer(server);
+    this.outsideServer = undefined;
+    this.outsideQrDataUrl = undefined;
+    await Promise.all(servers.map(closeServer));
     this.port = undefined;
     this.notifyStatus();
     return this.status();
@@ -247,11 +284,15 @@ export class RemoteControlServer {
     if (!this.server || !this.port) throw new Error("請先啟動 iPhone 遠端控制。");
     const raw = token();
     // Publish the token and its QR image together, only after successful encoding.
-    const url = this.pairingUrl(raw);
-    const qrDataUrl = await QRCode.toDataURL(url, { width: 320, margin: 2, errorCorrectionLevel: "M" });
+    const [qrDataUrl, outsideQrDataUrl] = await Promise.all(
+      [this.addresses[0] ?? "127.0.0.1", ...this.addresses.slice(1)].map((address) =>
+        QRCode.toDataURL(this.pairingUrl(raw, address), { width: 320, margin: 2, errorCorrectionLevel: "M" }),
+      ),
+    );
     this.rawPairingToken = raw;
     this.pairing = { tokenHash: hash(raw), expiresAt: Date.now() + PAIRING_TTL_MS, consumed: false };
     this.qrDataUrl = qrDataUrl;
+    this.outsideQrDataUrl = outsideQrDataUrl;
     clearTimeout(this.pairingExpiryTimer);
     this.pairingExpiryTimer = setTimeout(() => {
       this.pairingExpiryTimer = undefined;
@@ -270,13 +311,13 @@ export class RemoteControlServer {
       addresses: [...this.addresses],
       pairingUrl: activePairing ? this.pairingUrl() : undefined,
       qrDataUrl: activePairing ? this.qrDataUrl : undefined,
+      outsideQrDataUrl: activePairing ? this.outsideQrDataUrl : undefined,
       pairingExpiresAt: this.pairing ? new Date(this.pairing.expiresAt).toISOString() : undefined,
       render: this.renderState.snapshot(),
     };
   }
 
-  private pairingUrl(raw = this.rawPairingToken ?? ""): string {
-    const address = this.addresses[0] ?? "127.0.0.1";
+  private pairingUrl(raw = this.rawPairingToken ?? "", address = this.addresses[0] ?? "127.0.0.1"): string {
     return `http://${address}:${this.port}/#pair=${encodeURIComponent(raw)}`;
   }
 
@@ -369,7 +410,7 @@ export class RemoteControlServer {
         !this.allowedHost(request) ||
         !this.allowedOrigin(request)
       ) {
-        json(response, 403, { error: "只允許同一區域網路的安全連線。" });
+        json(response, 403, { error: "只允許同一區域網路或 Tailscale 的安全連線。" });
         return;
       }
       if (!this.rateAllowed(request)) {
@@ -452,7 +493,12 @@ export class RemoteControlServer {
         const initial = this.wireSnapshot();
         const keepAlive = setInterval(() => {
           if (!this.sessionValid(authenticatedSession)) response.end();
-          else this.writeEvent(response, ": keepalive\n\n");
+          else {
+            // A phone that only watches the progress sends no requests; its open stream still counts as in use.
+            // The 8-hour limit applies regardless.
+            authenticatedSession.lastSeenAt = Date.now();
+            this.writeEvent(response, ": keepalive\n\n");
+          }
         }, 15_000);
         this.clients.set(response, authenticatedSession);
         response.once("close", () => {

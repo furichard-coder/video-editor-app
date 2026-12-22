@@ -55,6 +55,21 @@ describe("buildTimelineOverview", () => {
   });
 });
 
+describe("buildTimelineOverview music placement", () => {
+  const bgm = (output: Parameters<typeof buildTimelineOverview>[1]) =>
+    buildTimelineOverview(project, output).bgm.map((block) => [block.startMs, block.endMs]);
+
+  it("draws the music where the chosen output settings will play it", () => {
+    // Both scopes: one continuous mix from the start of the output.
+    expect(bgm({ prependIntro: true })).toEqual([[0, 20_000]]);
+    expect(bgm({ prependIntro: true, mainBgmScopes: { intro: false, main: true } })).toEqual([[4000, 24_000]]);
+    expect(bgm({ prependIntro: true, mainBgmScopes: { intro: true, main: false } })).toEqual([[0, 4000]]);
+    expect(bgm({ prependIntro: true, mainBgmScopes: { intro: false, main: false } })).toEqual([]);
+    // The intro is not part of this output, so the music starts with the main film.
+    expect(bgm({ prependIntro: false })).toEqual([[4000, 24_000]]);
+  });
+});
+
 describe("buildTimelineOverview transition", () => {
   it("starts 正片 where the render plan does (overlapping the intro by the transition)", () => {
     const withTransition = { ...project, timelineTransitionSeconds: 0.5 } as unknown as ProjectManifest;
