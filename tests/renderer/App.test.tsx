@@ -337,6 +337,7 @@ function mockApi(initialProject: ProjectManifest = project): AppApi {
       ...structuredClone(initialProject),
       watermarkSettings,
     })),
+    setShortsFraming: vi.fn(async (shortsFraming) => ({ ...structuredClone(initialProject), shortsFraming })),
     removeIntroSegment: vi.fn(async (segmentId) => ({
       ...structuredClone(initialProject),
       introSegments: initialProject.introSegments.filter((item) => item.id !== segmentId),

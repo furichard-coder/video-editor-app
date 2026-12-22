@@ -399,7 +399,7 @@ export function IntroStudio(props: IntroStudioProps) {
       {showShorts && (
         <ShortsStudio
           project={{ ...project, introSegments: suggestions } as ProjectManifest}
-          onProjectUpdated={() => undefined}
+          onProjectUpdated={(updated) => applyProject(updated)}
           onClose={() => setShowShorts(false)}
         />
       )}

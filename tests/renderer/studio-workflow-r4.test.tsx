@@ -170,26 +170,27 @@ describe("studio workflow regression", () => {
     expect(updateBgmTrack).not.toHaveBeenCalled();
   });
 
-  it("uses the newest Shorts output preparation instead of a late old length response", async () => {
+  it("ignores a late output location for a Shorts dialog that was closed and opened again", async () => {
     let resolveOld!: (o: OutputSelection) => void;
-    const old = new Promise<OutputSelection>((r) => {
-      resolveOld = r;
-    });
-    const prepareConcatOutput = vi.fn((name: string) =>
-      name.includes("60s") ? old : Promise.resolve({ token: "new", displayPath: "new.mp4" }),
-    );
+    const prepareConcatOutput = vi
+      .fn()
+      .mockReturnValueOnce(new Promise<OutputSelection>((r) => (resolveOld = r)))
+      .mockResolvedValue({ token: "new", displayPath: "new.mp4" });
     const startConcatRender = vi.fn(async () => ({ jobId: "done", outputPath: "new.mp4", sizeBytes: 10 }));
     install({ prepareConcatOutput, startConcatRender, getUserPreferences: async () => ({ renderDefaults: {} }) });
-    render(<ShortsStudio project={project([])} onClose={vi.fn()} onProjectUpdated={vi.fn()} />);
-    fireEvent.change(screen.getByRole("combobox", { name: "長度上限" }), { target: { value: "180" } });
+    const dialog = (key: string) => (
+      <ShortsStudio key={key} project={project([])} onClose={vi.fn()} onProjectUpdated={vi.fn()} />
+    );
+    const view = render(dialog("first"));
+    view.rerender(dialog("second"));
     await waitFor(() => expect(screen.getByRole("button", { name: /輸出 Shorts/ })).toBeEnabled());
     await act(async () => resolveOld({ token: "old", displayPath: "old.mp4" }));
     fireEvent.click(screen.getByRole("button", { name: /輸出 Shorts/ }));
-    await waitFor(() =>
-      expect(startConcatRender).toHaveBeenCalledWith(
-        expect.objectContaining({ outputToken: "new", shortsMaxDurationSec: 180 }),
-      ),
-    );
+    await waitFor(() => expect(startConcatRender).toHaveBeenCalledTimes(1));
+    const request = (startConcatRender.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    expect(request.outputToken).toBe("new");
+    expect("shortsMaxDurationSec" in request).toBe(false);
+    expect(prepareConcatOutput).toHaveBeenCalledWith("SceneryWalker_Shorts.mp4");
   });
 
   it("Shorts offers one BGM-page track (default: first) with its volume, or none, and sends it as shortsBgm", async () => {

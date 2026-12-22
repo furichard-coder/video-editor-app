@@ -43,6 +43,7 @@ export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = 
   "intro:set-segment-max-duration": [finite],
   "project:set-color-settings": [record],
   "project:set-watermark-settings": [record],
+  "project:set-shorts-framing": [record],
   "intro:remove-segment": [text],
   "intro:restore-segment": [text],
   "source:set-preview-range": [text, finite, finite],

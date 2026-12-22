@@ -1307,6 +1307,8 @@ export interface ProjectManifest {
   introSegmentMaxDurationMs: number;
   colorSettings: ProjectColorSettings;
   watermarkSettings?: WatermarkSettings;
+  /** Absent until the user changes the Shorts frame. */
+  shortsFraming?: ShortsFraming;
   introExcludedSegmentIds: string[];
   recentIntroRemovals: RemovedIntroSegment[];
   placementDecisions: PlacementDecision[];
@@ -1475,6 +1477,18 @@ export interface ShortsBgmSelection {
   volumePercent: number;
 }
 
+/**
+ * One 9:16 frame for every clip of a Shorts video. FIT_BLUR keeps the whole picture over a blurred fill; CROP cuts
+ * the frame out. `sizePercent` is relative to the largest 9:16 rectangle that fits in each source and the centre is a
+ * percentage of the source, so one frame suits any source shape.
+ */
+export interface ShortsFraming {
+  mode: "FIT_BLUR" | "CROP";
+  centerXPercent: number;
+  centerYPercent: number;
+  sizePercent: number;
+}
+
 export interface ConcatRenderRequest {
   outputToken: string;
   /** Set by the renderer when it reads a photo of this film from a decoded copy: the version of those copies. */
@@ -1500,7 +1514,10 @@ export interface ConcatRenderRequest {
   /** Required by the UI whenever a confirmed Intro is prepended to Main. */
   mainStartCard?: MainStartCardOptions;
   shortsPortrait?: boolean;
-  shortsMaxDurationSec?: 60 | 180;
+  /** @deprecated Shorts have no length limit any more; still present in requests saved by older versions. */
+  shortsMaxDurationSec?: number;
+  /** SHORTS only. The render follows this, not the project, so a resumed job keeps the frame it started with. */
+  shortsFraming?: ShortsFraming;
   shortsSource?: "INTRO" | "MAIN";
   /**
    * SHORTS only: one BGM-page track played from 0 as a single continuous bed for the whole output
@@ -2785,6 +2802,7 @@ export interface AppApi {
   cancelSubtitleIntroPreview(): Promise<void>;
   setProjectColorSettings(settings: ProjectColorSettings): Promise<ProjectManifest>;
   setWatermarkSettings(settings: WatermarkSettings): Promise<ProjectManifest>;
+  setShortsFraming(framing: ShortsFraming): Promise<ProjectManifest>;
   cancelAiSubtitles(): Promise<void>;
   getExternalPlayerSettings(): Promise<ExternalPlayerSettingsSnapshot>;
   updateExternalPlayerSettings(update: ExternalPlayerSettingsUpdate): Promise<ExternalPlayerSettingsSnapshot>;

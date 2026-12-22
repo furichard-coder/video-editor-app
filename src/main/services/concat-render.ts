@@ -11,6 +11,7 @@ import type {
   ConcatRenderRequest,
   ConcatRenderResult,
   PreviewResolution,
+  ShortsFraming,
   SourceAsset,
   TransitionDurationSec,
   VolumeSegment,
@@ -100,6 +101,7 @@ import {
   resolveShortsMainSelections,
 } from "../../shared/insertion-audio-plan";
 import { validateShortsBgm } from "../../shared/shorts-bgm";
+import { normalizeShortsFraming } from "../../shared/shorts-framing";
 import { buildInsertionAudioPostArguments } from "./insertion-audio-render";
 import { DECODED_COPY_VERSION } from "./photo-decoder";
 import { photoSoundKey, type PhotoSoundFile, type PhotoSoundSource } from "./photo-sound";
@@ -160,6 +162,8 @@ export interface ConcatInput {
   volumeSegments?: VolumeSegment[];
   colorFilters?: string[];
   zoomSegments?: ZoomSegment[];
+  /** Set only for Shorts that cut a 9:16 frame out of the picture. */
+  shortsFraming?: ShortsFraming;
   mainStartCard?: MainStartCardOptions & {
     sourceDurationMs: number;
     line1TextFilePath: string;
@@ -560,6 +564,18 @@ const ONE_SAMPLE_OF_SOUND = "atrim=end_sample=1,anullsink";
 /** Only a clip whose IN point is before its first picture was affected; saved segments with a later IN point stay valid. */
 const LATEST_PICTURE_START_MS = 10_000;
 
+/** Cuts the shared Shorts frame out of the upright picture: the same rectangle as shortsCropRect(), on even pixels. */
+export function shortsCropFilter(framing: ShortsFraming): string {
+  const { sizePercent, centerXPercent, centerYPercent } = normalizeShortsFraming(framing);
+  const width = `min(iw\\,ih*9/16)*${ffmpegNumber(sizePercent / 100)}`;
+  return [
+    `crop=w=2*trunc(${width}/2)`,
+    `h=2*trunc(${width}*16/9/2)`,
+    `x=max(0\\,min(iw-ow\\,iw*${ffmpegNumber(centerXPercent / 100)}-ow/2))`,
+    `y=max(0\\,min(ih-oh\\,ih*${ffmpegNumber(centerYPercent / 100)}-oh/2))`,
+  ].join(":");
+}
+
 export function buildConcatFilterGraph(
   inputs: ConcatInput[],
   transitionSeconds: TransitionDurationSec,
@@ -623,6 +639,10 @@ export function buildConcatFilterGraph(
         // Leaf stages already produced exact output resolution/FPS/SAR/pixel format.
         // Repeating scale/fps/pad on every reduction level wastes CPU and buffer memory.
         filters.push(`[${sourceVideoLabel}]setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`);
+      } else if (portrait && input.shortsFraming?.mode === "CROP" && !input.mainStartCard) {
+        filters.push(
+          `[${sourceVideoLabel}]${fps},${shortsCropFilter(input.shortsFraming)},scale=${width}:${height}${colorChain},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[${baseVideoLabel}]`,
+        );
       } else if (
         !inputsAreNormalized &&
         usesBlurredCanvas(Boolean(input.isPortrait), portrait ? "PORTRAIT_9_16" : "LANDSCAPE_16_9")
@@ -1610,6 +1630,8 @@ function projectWithoutInsertionAudio(project: ProjectManifest, request: ConcatR
     mainSubtitleReviewRevision: _mainSubtitleReviewRevision,
     introSubtitleReviewRevision: _introSubtitleReviewRevision,
     photoSoundDelayMs: _photoSoundDelayMs,
+    // Only Shorts use the frame, and their request carries it.
+    shortsFraming: _shortsFraming,
     ...stable
   } = structuredClone(project);
   const mutable = stable as unknown as Record<string, any>;
@@ -3723,8 +3745,6 @@ export class ConcatRenderService {
       if (request.prependIntro || request.subtitleBurnIn?.enabled) throw new Error("固定時間段輸出不串接片頭或字幕。");
     } else {
       if (!request.shortsPortrait) throw new Error("Shorts 必須使用 9:16 直式輸出。");
-      if (request.shortsMaxDurationSec !== 60 && request.shortsMaxDurationSec !== 180)
-        throw new Error("Shorts 長度上限只支援 60 或 180 秒。");
       if (request.shortsSource !== undefined && request.shortsSource !== "INTRO" && request.shortsSource !== "MAIN")
         throw new Error("Shorts 片段來源無效。");
       const requested = request.clipSelections;
@@ -3748,6 +3768,10 @@ export class ConcatRenderService {
         if (!sameTimeline) throw new Error("刪減或重新排序的 Shorts 尚未支援對應字幕；請關閉字幕嵌入後輸出。");
       }
     }
+    // The default look leaves no trace in the request, so finished segments of unframed Shorts stay reusable.
+    const shortsFraming = purpose === "SHORTS" ? normalizeShortsFraming(request.shortsFraming) : undefined;
+    if (shortsFraming?.mode === "CROP") request.shortsFraming = shortsFraming;
+    else delete request.shortsFraming;
     const mainStartCard =
       purpose === "CONCAT" && request.prependIntro
         ? validateMainStartCardOptions(request.mainStartCard ?? DEFAULT_MAIN_START_CARD_OPTIONS)
@@ -3893,6 +3917,7 @@ export class ConcatRenderService {
             : {}),
         volumeSegments: asset.volumeSegments ?? [],
         zoomSegments: asset.zoomSegments ?? [],
+        ...(request.shortsFraming ? { shortsFraming: request.shortsFraming } : {}),
         colorFilters: applyColor ? [...selectedColorPreset.ffmpegFilters] : [],
       };
     });
@@ -4140,10 +4165,6 @@ export class ConcatRenderService {
       purpose === "SHORTS",
       audioProtection,
     );
-    if (purpose === "SHORTS" && basePlan.expectedDurationMs > (request.shortsMaxDurationSec ?? 60) * 1000)
-      throw new Error(
-        `Shorts 總長 ${Math.ceil(basePlan.expectedDurationMs / 1000)} 秒超過目前 ${request.shortsMaxDurationSec ?? 60} 秒上限。`,
-      );
     const activePostBgmTracks = postBgmTracks.filter((track) => track.timelineInMs < basePlan.expectedDurationMs);
     onProgress({
       phase: "PREPARING",

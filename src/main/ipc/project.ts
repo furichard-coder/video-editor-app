@@ -15,6 +15,7 @@ import type {
   ProjectColorSettings,
   ProjectFileResult,
   RelinkResult,
+  ShortsFraming,
   SortMode,
   SubtitleTimelineScope,
   TransitionDurationSec,
@@ -275,6 +276,9 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   );
   ipcMain.handleProject("project:set-watermark-settings", (_event, settings: WatermarkSettings) =>
     store.setWatermarkSettings(settings),
+  );
+  ipcMain.handleProject("project:set-shorts-framing", (_event, framing: ShortsFraming) =>
+    store.setShortsFraming(framing),
   );
   ipcMain.handleProject("intro:remove-segment", (_event, segmentId: string) => store.removeIntroSegment(segmentId));
   ipcMain.handleProject("intro:restore-segment", (_event, segmentId: string) => store.restoreIntroSegment(segmentId));

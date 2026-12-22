@@ -52,6 +52,7 @@ import type {
   RenderCheckpointRemapRequest,
   RenderTempLocationConfig,
   RenderTempLocationStatus,
+  ShortsFraming,
   SortMode,
   SubtitleAiCheckAction,
   SubtitleAiCheckProgress,
@@ -132,6 +133,7 @@ interface IpcInvokeContract {
   "intro:set-segment-max-duration": { args: [durationMs: number]; result: Api<"setIntroSegmentMaxDuration"> };
   "project:set-color-settings": { args: [settings: ProjectColorSettings]; result: Api<"setProjectColorSettings"> };
   "project:set-watermark-settings": { args: [settings: WatermarkSettings]; result: Api<"setWatermarkSettings"> };
+  "project:set-shorts-framing": { args: [framing: ShortsFraming]; result: Api<"setShortsFraming"> };
   "intro:remove-segment": { args: [segmentId: string]; result: Api<"removeIntroSegment"> };
   "intro:restore-segment": { args: [segmentId: string]; result: Api<"restoreIntroSegment"> };
   "source:set-preview-range": { args: [assetId: string, inMs: number, outMs: number]; result: Api<"setPreviewRange"> };
@@ -410,6 +412,7 @@ export const IPC_CHANNELS = {
   "intro:set-segment-max-duration": "project",
   "project:set-color-settings": "project",
   "project:set-watermark-settings": "project",
+  "project:set-shorts-framing": "project",
   "intro:remove-segment": "project",
   "intro:restore-segment": "project",
   "source:set-preview-range": "project",
