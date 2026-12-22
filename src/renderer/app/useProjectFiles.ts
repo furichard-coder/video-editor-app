@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ProjectChangedEvent, ProjectManifest } from "../../shared/domain";
-import { hasUnsavedUserEdits } from "../project-leave-guard";
+import { hasUnsavedUserEdits } from "../../shared/unsaved-edits";
 import { errorMessage, type LeaveAction } from "./types";
 import type { ProjectStore } from "./useProjectStore";
 

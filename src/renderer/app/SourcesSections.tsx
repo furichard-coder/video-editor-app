@@ -1,5 +1,5 @@
 import type { ProjectManifest, SourceAsset } from "../../shared/domain";
-import { projectScopeNeedsReview } from "./selectors";
+import { projectScopeNeedsReview } from "../../shared/subtitle-review-state";
 
 interface PendingPlacementSectionProps {
   assets: SourceAsset[];

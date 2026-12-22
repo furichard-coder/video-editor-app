@@ -2,20 +2,9 @@ import type { ProjectManifest, SourceAsset, SubtitleTimelineScope, UserPreferenc
 import { buildMainTimelineGroups, buildTimelinePlan } from "../../shared/timeline-plan";
 import type { AssetCardInsertion } from "../components/AssetCard";
 import type { AssetOutputRange } from "./types";
+import { projectScopeNeedsReview } from "../../shared/subtitle-review-state";
 
 export const NO_CARD_INSERTIONS: AssetCardInsertion[] = [];
-
-export function projectScopeNeedsReview(project: ProjectManifest, scope: "MAIN" | "INTRO"): boolean {
-  const timelineRevision =
-    scope === "INTRO"
-      ? (project.introTimelineRevision ?? project.timelineRevision)
-      : (project.mainTimelineRevision ?? project.timelineRevision);
-  const reviewRevision =
-    scope === "INTRO"
-      ? (project.introSubtitleReviewRevision ?? project.subtitleTimelineRevision)
-      : (project.mainSubtitleReviewRevision ?? project.subtitleTimelineRevision);
-  return timelineRevision !== reviewRevision;
-}
 
 export interface AssetInsertionData {
   insertions: AssetCardInsertion[];

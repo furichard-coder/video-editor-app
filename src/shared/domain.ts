@@ -128,6 +128,26 @@ export interface RemoteControlStatus {
   render: RemoteRenderSnapshot;
 }
 
+/** Who asked for a command: a program on this computer, or a paired phone. */
+export type CommandCaller = "AGENT" | "PHONE";
+
+export interface CommandRecord {
+  at: string;
+  caller: CommandCaller;
+  title: string;
+  error?: string;
+}
+
+export interface AgentControlStatus {
+  enabled: boolean;
+  /** Command-line program for scripts and agents; keeps the same path across app versions. */
+  launcherPath: string;
+  /** Ready-to-paste configuration for MCP clients. */
+  mcpConfig: string;
+  /** Latest changes made by agents or a phone, newest first. */
+  recent: CommandRecord[];
+}
+
 export interface RemotePreparedRender {
   preparedAt: string;
   outputDisplayPath: string;
@@ -410,12 +430,15 @@ export interface UserPreferences {
     includeTikTokTrending: boolean;
     royaltyFreeOnly: boolean;
   };
+  /** Lets programs on this computer drive the app; off unless the user turned it on. */
+  agentControlEnabled?: boolean;
   lastDirectories: Partial<Record<PreferenceDirectoryKey, string>>;
   updatedAt: string;
 }
 
 export interface UserPreferencesUpdate {
   viewMode?: ViewMode;
+  agentControlEnabled?: boolean;
   renderDefaults?: Partial<UserPreferences["renderDefaults"]>;
   youtubeUploadDefaults?: Partial<UserPreferences["youtubeUploadDefaults"]>;
   voiceInputLanguage?: VoiceInputLanguage;
@@ -2516,6 +2539,9 @@ export interface AppApi {
   startConcatRender(request: ConcatRenderRequest): Promise<ConcatRenderResult>;
   createAudioPreview?(request: AudioPreviewRequest): Promise<AudioPreviewResult>;
   cancelAudioPreview?(): Promise<void>;
+  getAgentControlStatus?(): Promise<AgentControlStatus>;
+  setAgentControlEnabled?(enabled: boolean): Promise<AgentControlStatus>;
+  onAgentControlStatus?(callback: (status: AgentControlStatus) => void): () => void;
   getRemoteControlStatus?(): Promise<RemoteControlStatus>;
   enableRemoteControl?(): Promise<RemoteControlStatus>;
   disableRemoteControl?(): Promise<RemoteControlStatus>;

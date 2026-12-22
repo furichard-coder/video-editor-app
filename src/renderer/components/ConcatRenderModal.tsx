@@ -52,7 +52,7 @@ interface ConcatRenderModalProps {
 }
 
 import { DEFAULT_SUBTITLE_STYLE_PROFILE } from "./concat-render/constants";
-import { defaultMainStartCard, resolveRenderDefaults } from "./concat-render/render-defaults";
+import { defaultMainStartCard, resolveRenderDefaults } from "../../shared/render-defaults";
 import {
   buildRenderItems,
   buildRenderRequest,
