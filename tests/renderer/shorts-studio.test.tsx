@@ -132,6 +132,24 @@ describe("why Shorts cannot be produced", () => {
     expect(api.estimateConcatRender).toHaveBeenLastCalledWith(expect.objectContaining({ videoCodec: "H265" }));
   });
 
+  it.each([
+    [
+      "a busy Intel GPU",
+      { hardwareCapabilities: { encoders: [{ videoCodec: "H265_QSV", available: false, failureReason: "延後測試" }] } },
+      /延後測試/,
+    ],
+    ["a full disk", { canRender: false, warning: "磁碟空間不足" }, /磁碟空間不足/],
+  ])("can check again after %s", async (_name, blocked, text) => {
+    install({
+      estimateConcatRender: vi.fn().mockResolvedValueOnce(estimate(blocked)).mockResolvedValue(estimate()),
+    });
+    open();
+    expect(await reason()).toHaveTextContent(text);
+    fireEvent.click(screen.getByRole("button", { name: "重試" }));
+    await waitFor(() => expect(produce()).toBeEnabled());
+    expect(screen.queryByText(/^無法輸出：/)).toBeNull();
+  });
+
   it("does not limit the length", async () => {
     install();
     open(project({ introSegments: [{ ...CLIP, outMs: 301_000 }] }));
@@ -196,6 +214,22 @@ describe("Shorts 9:16 frame", () => {
     for (const key of ["ArrowLeft", "ArrowLeft", "+"]) fireEvent.keyDown(box, { key });
     fireEvent.keyUp(box, { key: "+" });
     expect(api.setShortsFraming.mock.calls.slice(1)).toEqual([[{ ...CROP, centerXPercent: 58, sizePercent: 52 }]]);
+    await act(async () => {});
+  });
+
+  it("keeps a position that this clip cannot show for the clips that can", async () => {
+    const api = install();
+    const upright = { ...VIDEO, mediaInfo: { displayWidth: 1080, displayHeight: 1920 } };
+    const saved = { ...CROP, centerXPercent: 70, sizePercent: 100 };
+    open(project({ sources: [upright], shortsFraming: saved }));
+    const box = await frame();
+    // The frame fills this upright clip, so nothing on screen moves.
+    fireEvent.keyDown(box, { key: "ArrowLeft" });
+    fireEvent.keyUp(box, { key: "ArrowLeft" });
+    expect(api.setShortsFraming).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "-" });
+    fireEvent.keyUp(box, { key: "-" });
+    expect(api.setShortsFraming.mock.calls).toEqual([[{ ...saved, sizePercent: 98 }]]);
     await act(async () => {});
   });
 

@@ -208,6 +208,8 @@ export function ShortsStudio({ project, onProjectUpdated, onClose }: Props) {
 
   const encoder = estimate?.hardwareCapabilities?.encoders.find((item) => item.videoCodec === videoCodec);
   const encoderUnavailable = encoder?.available === false;
+  // What these depend on can change while the dialog is open: a busy GPU, a full disk, a missing folder.
+  const canCheckAgain = !output || encoderUnavailable || estimate?.canRender === false;
   const blockedReason =
     busy || checking
       ? undefined
@@ -343,7 +345,7 @@ export function ShortsStudio({ project, onProjectUpdated, onClose }: Props) {
               </p>
             )
           )}
-          {blockedReason && !output && segments.length > 0 && (
+          {blockedReason && canCheckAgain && segments.length > 0 && (
             <button className="btn btn--secondary btn--md" type="button" onClick={() => void prepareOutput()}>
               重試
             </button>

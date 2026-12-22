@@ -3,6 +3,7 @@ import type { ShortsFraming } from "../../src/shared/domain";
 import {
   DEFAULT_SHORTS_FRAMING,
   dragShortsFrame,
+  keepUnseenCentre,
   normalizeShortsFraming,
   resizeShortsFrame,
   shortsCropRect,
@@ -75,6 +76,16 @@ describe("Shorts framing", () => {
     }
     expect(dragShortsFrame(start, handle, inX * 5_000, inY * 5_000, 1920, 1080).sizePercent).toBe(20);
     expect(dragShortsFrame(start, handle, inX * -5_000, inY * -5_000, 1920, 1080).sizePercent).toBe(100);
+  });
+
+  it("keeps the saved centre only where the picture shows no difference", () => {
+    const saved = crop({ centerXPercent: 70, centerYPercent: 30 });
+    expect(keepUnseenCentre(crop(), saved, 1080, 1920)).toEqual(saved);
+    expect(keepUnseenCentre(crop({ centerXPercent: 60 }), saved, 1920, 1080)).toEqual(
+      crop({ centerXPercent: 60, centerYPercent: 30 }),
+    );
+    const smaller = crop({ centerXPercent: 45, centerYPercent: 55, sizePercent: 50 });
+    expect(keepUnseenCentre(smaller, saved, 1080, 1920)).toEqual(smaller);
   });
 
   it("resizes around the centre from the keyboard", () => {

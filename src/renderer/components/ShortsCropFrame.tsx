@@ -4,6 +4,7 @@ import type { IntroSuggestion, ShortsFraming, SourceAsset } from "../../shared/d
 import {
   DEFAULT_SHORTS_FRAMING,
   dragShortsFrame,
+  keepUnseenCentre,
   resizeShortsFrame,
   shortsCropRect,
   type ShortsCropRect,
@@ -81,6 +82,17 @@ export function ShortsCropFrame({ asset, range, value, disabled, onChange, onCom
     uncommittedRef.current = true;
     onChange(next);
   };
+  /** A drag or key on this clip. */
+  const adjust = (wanted: ShortsFraming) => {
+    const saved = latestRef.current;
+    const next = size ? keepUnseenCentre(wanted, saved, size.width, size.height) : wanted;
+    if (
+      next.centerXPercent !== saved.centerXPercent ||
+      next.centerYPercent !== saved.centerYPercent ||
+      next.sizePercent !== saved.sizePercent
+    )
+      change(next);
+  };
   const commit = () => {
     if (!uncommittedRef.current) return;
     uncommittedRef.current = false;
@@ -104,7 +116,7 @@ export function ShortsCropFrame({ asset, range, value, disabled, onChange, onCom
     if (!drag || !size || !box?.width || !box.height) return;
     const dx = ((event.clientX - drag.pointerX) / box.width) * size.width;
     const dy = ((event.clientY - drag.pointerY) / box.height) * size.height;
-    if (dx || dy) change(dragShortsFrame(drag.start, drag.handle, dx, dy, size.width, size.height));
+    if (dx || dy) adjust(dragShortsFrame(drag.start, drag.handle, dx, dy, size.width, size.height));
   };
 
   const endDrag = () => {
@@ -118,7 +130,7 @@ export function ShortsCropFrame({ asset, range, value, disabled, onChange, onCom
     const arrow = ARROWS[event.key];
     const step = event.shiftKey ? 0.05 : 0.01;
     if (arrow)
-      change(
+      adjust(
         dragShortsFrame(
           rect,
           "move",
@@ -128,8 +140,8 @@ export function ShortsCropFrame({ asset, range, value, disabled, onChange, onCom
           size.height,
         ),
       );
-    else if (event.key === "+" || event.key === "=") change(resizeShortsFrame(value, 2, size.width, size.height));
-    else if (event.key === "-") change(resizeShortsFrame(value, -2, size.width, size.height));
+    else if (event.key === "+" || event.key === "=") adjust(resizeShortsFrame(value, 2, size.width, size.height));
+    else if (event.key === "-") adjust(resizeShortsFrame(value, -2, size.width, size.height));
     else return;
     event.preventDefault();
     event.stopPropagation();

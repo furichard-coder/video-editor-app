@@ -101,6 +101,27 @@ export function dragShortsFrame(
   );
 }
 
+/**
+ * `next`, keeping the saved centre on an axis where this picture shows no difference. A frame that fills an upright
+ * clip cannot move sideways there, but its centre still places the frame in the landscape clips.
+ */
+export function keepUnseenCentre(
+  next: ShortsFraming,
+  saved: ShortsFraming,
+  sourceWidth: number,
+  sourceHeight: number,
+): ShortsFraming {
+  const wanted = shortsCropRect(next, sourceWidth, sourceHeight);
+  const kept = shortsCropRect({ ...saved, sizePercent: next.sizePercent }, sourceWidth, sourceHeight);
+  // Percentages are saved with two decimals, so smaller differences are rounding.
+  const same = (left: number, right: number, whole: number) => Math.abs(left - right) <= whole * 0.0001;
+  return {
+    ...next,
+    centerXPercent: same(wanted.x, kept.x, sourceWidth) ? saved.centerXPercent : next.centerXPercent,
+    centerYPercent: same(wanted.y, kept.y, sourceHeight) ? saved.centerYPercent : next.centerYPercent,
+  };
+}
+
 /** The frame made larger or smaller around its own centre, for the keyboard. */
 export function resizeShortsFrame(
   framing: ShortsFraming,
