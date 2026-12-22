@@ -1,11 +1,14 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildConcatFilterGraph, buildInputArguments, type ConcatInput } from "../src/main/services/concat-render";
+import { MediaProbe } from "../src/main/services/media-probe";
 import { runProcess } from "../src/main/services/process-runner";
 import { soundAt } from "../src/main/services/source-sound";
 import { escapeFfmpegFilterPath } from "../src/main/services/subtitle-burn-in";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let root = "";
 const file = (name: string) => path.join(root, name);
@@ -76,6 +79,76 @@ describe("levels of every clip in the film", () => {
     const expected = (shortsFraming ? [GREYS[1]] : GREYS).map((grey) => 16 + (grey * 219) / 255);
     for (const luma of lumas)
       luma.forEach((value, index) => expect(Math.abs(value - expected[index])).toBeLessThanOrEqual(3));
+  });
+});
+
+describe("colours of every clip in the film", () => {
+  // The same red in each file. The videos store it in BT.709 unless their name says otherwise.
+  const RED = [91, 101, 186];
+  const red = "color=c=0xC04020:s=640x360:r=30:d=1";
+  const FILES = {
+    "unnamed.mp4": ["bt709", "unknown"],
+    "named.mp4": ["bt709", "bt709"],
+    "old.mp4": ["bt601", "smpte170m"],
+  } as const;
+
+  beforeAll(async () => {
+    await ffmpeg("-f", "lavfi", "-i", red, "-frames:v", "1", "-q:v", "1", file("red.jpg"));
+    for (const [name, [matrix, tag]] of Object.entries(FILES))
+      await ffmpeg(
+        ...["-f", "lavfi", "-i", red, "-c:v", "libx264", "-crf", "1", "-vf"],
+        `format=gbrp,scale=out_color_matrix=${matrix}:out_range=tv,format=yuv420p,setparams=colorspace=${tag}`,
+        file(name),
+      );
+  });
+
+  it.each([
+    [["unnamed.mp4"]],
+    [["old.mp4"]],
+    [["unnamed.mp4", "red.jpg"]],
+    [["red.jpg", "unnamed.mp4", "old.mp4"]],
+    [["named.mp4", "unnamed.mp4", "red.jpg"]],
+    [["unnamed.mp4", "named.mp4"]],
+    [["old.mp4 zoomed", "unnamed.mp4"]],
+    [["unnamed.mp4 zoomed", "red.jpg"]],
+  ])("do not depend on the clips beside it: %j", async (names) => {
+    const probe = new MediaProbe();
+    const inputs: ConcatInput[] = [];
+    for (const entry of names) {
+      const [name, zoomed] = entry.split(" ");
+      const { colorSpace } = await probe.probe(file(name));
+      if (name === "unnamed.mp4") expect(colorSpace).toBe("unknown");
+      inputs.push({
+        sourcePath: file(name),
+        durationMs: 1_000,
+        hasAudio: false,
+        isImage: name.endsWith(".jpg"),
+        hasColorSpace: colorSpace !== "unknown",
+        ...(zoomed
+          ? {
+              zoomSegments: [
+                { id: "z", startMs: 0, endMs: 1_000, zoomPercent: 150, centerXPercent: 50, centerYPercent: 50 },
+              ],
+            }
+          : {}),
+      });
+    }
+    const graph = buildConcatFilterGraph(inputs, 0.3, "360P", [], 100, false, undefined, { streams: "VIDEO" });
+    const output = file("joined.mp4");
+    await ffmpeg(
+      ...buildInputArguments(inputs, undefined, []),
+      ...["-filter_complex", graph.filterGraph, "-map", `[${graph.videoOutputLabel}]`],
+      ...["-c:v", "libx264", "-crf", "1", "-pix_fmt", "yuv420p", output],
+    );
+    expect(await probe.probe(output)).toMatchObject({ pixelFormat: "yuv420p", colorRange: "tv", colorSpace: "bt709" });
+    for (let index = 0; index < names.length; index += 1) {
+      const raw = file("frame.yuv");
+      await ffmpeg("-ss", String(index * 0.7 + 0.45), "-i", output, "-frames:v", "1", "-f", "rawvideo", raw);
+      const frame = await readFile(raw);
+      const chroma = 640 * 360 + 90 * 320 + 160;
+      const stored = [frame[180 * 640 + 320], frame[chroma], frame[chroma + 320 * 180]];
+      stored.forEach((value, plane) => expect(Math.abs(value - RED[plane])).toBeLessThanOrEqual(3));
+    }
   });
 });
 

@@ -170,8 +170,8 @@ export interface ConcatInput {
   volumeSegments?: VolumeSegment[];
   colorFilters?: string[];
   zoomSegments?: ZoomSegment[];
-  /** The video's own levels are 0-255. Set after the checkpoint keys, which do not contain it. */
-  fullRange?: boolean;
+  /** The video names its colour space. Set after the checkpoint keys, which do not contain it. */
+  hasColorSpace?: boolean;
   /** Set only for Shorts that cut a 9:16 frame out of the picture. */
   shortsFraming?: ShortsFraming;
   mainStartCard?: MainStartCardOptions & {
@@ -642,8 +642,9 @@ export function buildConcatFilterGraph(
   const fps = "fps=30000/1001:start_time=0";
   inputs.forEach((input, index) => {
     if (wantVideo) {
-      // Segments are joined without re-encoding, so a JPG or full-range video must not leave one of them in another range.
-      const range = `scale=out_range=tv${input.isImage ? ":out_color_matrix=bt709" : ""}`;
+      // Segments are joined without re-encoding, and FFmpeg would match each one to the clips it happens to hold. So
+      // every clip ends in one range and colour space. A video that names no colour space is taken as BT.709.
+      const range = `scale=out_range=tv${input.isImage || input.hasColorSpace ? ":out_color_matrix=bt709" : ""},setparams=colorspace=bt709`;
       const colorChain = !inputsAreNormalized && input.colorFilters?.length ? `,${input.colorFilters.join(",")}` : "";
       const zooms = inputsAreNormalized || input.isImage || input.mainStartCard ? [] : localZoomSegments(input);
       const baseVideoLabel = zooms.length || input.mainStartCard ? `vbase${index}` : `v${index}`;
@@ -1490,7 +1491,7 @@ function legacyInputCheckpointKey(input: ConcatInput, index: number): string {
     mainStartCard: card,
     checkpointKey: _newCheckpointKey,
     sourceRenderIdentity: _newSourceIdentity,
-    fullRange: _fullRange,
+    hasColorSpace: _hasColorSpace,
     observedSourceVersion: _sourceVersion,
     ...legacyStableInput
   } = input;
@@ -1885,6 +1886,25 @@ export class ConcatRenderService {
     private readonly voiceSeparation?: Pick<VoiceSeparation, "assertReady" | "reduce">,
   ) {
     this.checkpoints = checkpointStore ?? new RenderCheckpointStore(store.getRenderStateRoot());
+  }
+
+  /** The colour space each video names. Projects read before v0.93 did not note it, so those files are asked here. */
+  private async colorSpaces(assets: SourceAsset[], signal?: AbortSignal): Promise<Map<string, string | undefined>> {
+    const found = new Map<string, string | undefined>();
+    const waiting = assets.filter((asset) => asset.kind === "VIDEO");
+    const worker = async () => {
+      for (let asset = waiting.shift(); asset; asset = waiting.shift()) {
+        signal?.throwIfAborted();
+        const known = asset.mediaInfo?.colorSpace;
+        // A file that cannot be read here fails later, with its own message.
+        found.set(
+          asset.id,
+          known ?? (await new MediaProbe().probe(asset.sourcePath, signal).catch(() => undefined))?.colorSpace,
+        );
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return found;
   }
 
   /** Makes the files with AI-lowered voices for these clips. The caller deletes `files` once the sound is rendered. */
@@ -2709,11 +2729,7 @@ export class ConcatRenderService {
           ...(segmentRenderInputs(job.inputs, plan, segment).some(pictureHidesItsStart)
             ? { pictureTimingVersion: 1 }
             : {}),
-          ...(job.inputs
-            .slice(segment.firstClip, segment.lastClip + 1)
-            .some((input) => input.isImage || input.fullRange)
-            ? { colorRangeVersion: 1 }
-            : {}),
+          colorVersion: 1,
         }),
       );
       const segmentPaths = new Array<string>(segmentCount);
@@ -4043,9 +4059,10 @@ export class ConcatRenderService {
       });
     });
     for (const [input, readable] of readablePaths) input.sourcePath = readable;
+    const colorSpaces = await this.colorSpaces([...assetsById.values()], signal);
     for (const input of inputs) {
-      const colorRange = assetsById.get(input.assetId!)?.mediaInfo?.colorRange;
-      if (colorRange === "pc" || colorRange === "jpeg") input.fullRange = true;
+      const colorSpace = colorSpaces.get(input.assetId!);
+      if (colorSpace && colorSpace !== "unknown" && colorSpace !== "reserved") input.hasColorSpace = true;
     }
     const requestedBgmScopes = validateBgmScopeSelection(request.bgmScopes);
     const bgmScopesApplied: BgmScopeSelection =

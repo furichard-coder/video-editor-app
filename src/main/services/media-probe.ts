@@ -7,6 +7,7 @@ interface ProbeStream {
   codec_name?: string;
   pix_fmt?: string;
   color_range?: string;
+  color_space?: string;
   width?: number;
   height?: number;
   avg_frame_rate?: string;
@@ -93,6 +94,7 @@ export class MediaProbe {
       videoCodec: video?.codec_name,
       pixelFormat: video?.pix_fmt,
       colorRange: video?.color_range,
+      colorSpace: video && (video.color_space ?? "unknown"),
       audioCodec: audio?.codec_name,
       audioChannels: audio?.channels,
       audioChannelLayout: audio?.channel_layout,
