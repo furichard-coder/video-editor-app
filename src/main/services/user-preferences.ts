@@ -52,17 +52,17 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const MAIN_START_TRANSITIONS = new Set<MainStartCardTransition>(["DISSOLVE", "FADE_BLACK", "HARD_CUT"]);
 
 const WORK_DRIVE_TEMP = "E:\\temp\\SceneryWalker";
+const SYSTEM_TEMP = path.join(os.tmpdir(), "SceneryWalker");
 
 /** A separate work drive E: is used when the computer has one; otherwise everything goes to the system TEMP. */
 export function defaultRenderTempLocations(
   primaryPath: string | undefined = existsSync("E:\\") ? WORK_DRIVE_TEMP : undefined,
 ): RenderTempLocationConfig[] {
-  const systemTemp = path.join(os.tmpdir(), "SceneryWalker");
   if (!primaryPath)
     return [
       {
         id: "primary",
-        path: systemTemp,
+        path: SYSTEM_TEMP,
         role: "PRIMARY",
         enabled: true,
         allowFallback: true,
@@ -80,7 +80,7 @@ export function defaultRenderTempLocations(
     },
     {
       id: "fallback",
-      path: systemTemp,
+      path: SYSTEM_TEMP,
       role: "FALLBACK",
       enabled: true,
       allowFallback: true,
@@ -516,6 +516,7 @@ function sanitize(value: unknown): UserPreferences {
       includeTikTokTrending: candidate.musicSuggestionDefaults?.includeTikTokTrending === true,
       royaltyFreeOnly: candidate.musicSuggestionDefaults?.royaltyFreeOnly === true,
     },
+    agentControlEnabled: candidate.agentControlEnabled === true,
     lastDirectories: directories,
     updatedAt: typeof candidate.updatedAt === "string" ? candidate.updatedAt : fallback.updatedAt,
   };
@@ -655,9 +656,13 @@ export class UserPreferencesStore {
           )
             throw new Error("Render Temporary Folder 必須是絕對路徑。");
           next.renderDefaults.renderTemporaryFolder = path.resolve(render.renderTemporaryFolder);
-          next.renderDefaults.tempLocations = sanitizeTempLocations(next.renderDefaults.tempLocations).map((item) =>
-            item.role === "PRIMARY" ? { ...item, path: path.resolve(render.renderTemporaryFolder!) } : item,
-          );
+          const chosen = path.resolve(render.renderTemporaryFolder);
+          const locations = sanitizeTempLocations(next.renderDefaults.tempLocations);
+          // Choosing another folder on a computer that only used the system TEMP keeps the system TEMP as fallback.
+          const onlySystemTemp = locations.length === 1 && locations[0].path === SYSTEM_TEMP && chosen !== SYSTEM_TEMP;
+          next.renderDefaults.tempLocations = onlySystemTemp
+            ? defaultRenderTempLocations(chosen)
+            : locations.map((item) => (item.role === "PRIMARY" ? { ...item, path: chosen } : item));
         }
         if (render.tempLocations !== undefined) {
           const locations = validateTempLocations(render.tempLocations);
@@ -683,6 +688,7 @@ export class UserPreferencesStore {
         if (!PRIVACY.has(update.youtubeUploadDefaults.privacyStatus)) throw new Error("YouTube 可見度設定無效。");
         next.youtubeUploadDefaults.privacyStatus = update.youtubeUploadDefaults.privacyStatus;
       }
+      if (update.agentControlEnabled !== undefined) next.agentControlEnabled = update.agentControlEnabled === true;
       if (update.voiceInputLanguage !== undefined) {
         if (!VOICE_LANGUAGES.has(update.voiceInputLanguage)) throw new Error("語音輸入語言無效。");
         next.voiceInputLanguage = update.voiceInputLanguage;

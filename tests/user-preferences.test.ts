@@ -225,21 +225,18 @@ describe("user preferences", () => {
     expect(store.snapshot().viewMode).toBe("LIST");
   });
 
-  it.runIf(process.platform === "win32")(
-    "migrates a legacy single TEMP path into the primary slot and defaults fallback selection to AUTO",
-    async () => {
-      const dataRoot = await root();
-      const store = new UserPreferencesStore(dataRoot);
-      await store.initialize();
-      await readFile(store.settingsPath, "utf8");
-      const legacyPath = path.join(dataRoot, "legacy TEMP");
-      await store.update({ renderDefaults: { renderTemporaryFolder: legacyPath } });
-      const locations = store.snapshot().renderDefaults.tempLocations ?? [];
-      expect(locations[0]).toMatchObject({ id: "primary", role: "PRIMARY", path: legacyPath });
-      expect(locations[1]).toMatchObject({ id: "fallback", role: "FALLBACK", allowFallback: true });
-      expect(store.snapshot().renderDefaults.tempLocationSelection).toBe("AUTO");
-    },
-  );
+  it("migrates a legacy single TEMP path into the primary slot and defaults fallback selection to AUTO", async () => {
+    const dataRoot = await root();
+    const store = new UserPreferencesStore(dataRoot);
+    await store.initialize();
+    await readFile(store.settingsPath, "utf8");
+    const legacyPath = path.join(dataRoot, "legacy TEMP");
+    await store.update({ renderDefaults: { renderTemporaryFolder: legacyPath } });
+    const locations = store.snapshot().renderDefaults.tempLocations ?? [];
+    expect(locations[0]).toMatchObject({ id: "primary", role: "PRIMARY", path: legacyPath });
+    expect(locations[1]).toMatchObject({ id: "fallback", role: "FALLBACK", allowFallback: true });
+    expect(store.snapshot().renderDefaults.tempLocationSelection).toBe("AUTO");
+  });
 
   it.runIf(process.platform === "win32")(
     "migrates the existing E:\\temp 20 GiB and C: 30 GiB reserves without changing other custom values",
