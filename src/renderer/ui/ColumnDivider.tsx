@@ -22,10 +22,15 @@ export function ColumnDivider({ id, label }: ColumnDividerProps) {
   const [percent, setPercent] = useState(50);
   const [dragging, setDragging] = useState(false);
 
+  /** The width that `--split` is a share of: the grid without its own scrollbar. */
+  const columnsBox = (columns: HTMLElement): { left: number; width: number } => {
+    const { left, width } = columns.getBoundingClientRect();
+    return { left, width: columns.offsetWidth ? (width * columns.clientWidth) / columns.offsetWidth : width };
+  };
   /** Where the boundary really is, after the minimum widths of the page's CSS. */
   const measure = (): number | undefined => {
     const divider = ref.current;
-    const columns = divider?.parentElement?.getBoundingClientRect();
+    const columns = divider?.parentElement ? columnsBox(divider.parentElement) : undefined;
     return divider && columns?.width
       ? (divider.getBoundingClientRect().left - columns.left) / columns.width
       : undefined;
@@ -123,7 +128,7 @@ export function ColumnDivider({ id, label }: ColumnDividerProps) {
       onPointerMove={(event) => {
         const current = drag.current;
         if (!current || current.pointerId !== event.pointerId) return;
-        const columns = event.currentTarget.parentElement!.getBoundingClientRect();
+        const columns = columnsBox(event.currentTarget.parentElement!);
         const x = event.clientX - current.grabOffset;
         // A click or a double-click is not a drag.
         const still = Math.abs(x - event.currentTarget.getBoundingClientRect().left) < 2;

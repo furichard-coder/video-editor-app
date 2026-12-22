@@ -145,6 +145,8 @@ export class SourceService {
       const file = asset.sourcePath ? normalizedPathIdentity(asset.sourcePath) : asset.id;
       if (!assetIdByFile.has(file)) assetIdByFile.set(file, asset.id);
     }
+    // The first location of a relinked clip still counts as that clip.
+    for (const asset of project.sources) if (!assetIdByFile.has(asset.id)) assetIdByFile.set(asset.id, asset.id);
     const selectedIds = new Set<string>();
     const uniqueSelected = new Set<string>();
     const assets: SourceAsset[] = [];

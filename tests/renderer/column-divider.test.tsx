@@ -73,6 +73,15 @@ describe("ColumnDivider", () => {
     expect(readColumnSplit("intro")).toBe(0.3);
   });
 
+  it("measures the share without the page's own scrollbar", () => {
+    show();
+    const grid = screen.getByTestId("grid");
+    // The mocked columns fill 900 of the 1000px; the rest is the scrollbar.
+    Object.defineProperties(grid, { offsetWidth: { value: 1000 }, clientWidth: { value: 900 } });
+    drag(554, 704);
+    expect(grid.style.getPropertyValue("--split")).toBe("50.00%");
+  });
+
   it("keeps the last position when the drag is cancelled by the system", () => {
     show();
     fireEvent.pointerDown(divider(), { pointerId: 1, button: 0, clientX: 704 });

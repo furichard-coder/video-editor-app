@@ -246,3 +246,16 @@ it("lists every picked file in order, also those already in the project under an
   expect(result.addedAssetIds).toHaveLength(1);
   expect(result.selectedAssetIds).toEqual([ids[1], result.addedAssetIds[0], ids[0]]);
 });
+
+it("maps the first location of a relinked clip to that clip when it is picked again", async () => {
+  const { root, store, service } = await makeService();
+  const [before, after] = ["before.mp4", "after.mp4"].map((name) => path.join(root, name));
+  await Promise.all([before, after].map((file) => writeFile(file, "fixture")));
+  const [id] = (await service.importSelected([before])).addedAssetIds;
+  await store.updateAsset({ ...store.getAsset(id)!, sourcePath: await realpath(after) });
+
+  const result = await service.importSelected([before]);
+
+  expect(result.addedAssetIds).toEqual([]);
+  expect(result.selectedAssetIds).toEqual([id]);
+});
