@@ -27,7 +27,8 @@ function PhotoSoundDelayField({ delay, onError }: { delay: PhotoSoundDelay; onEr
 
   const commit = async () => {
     if (draft === undefined || draft === saving.current) return;
-    if (draft !== stored) {
+    // While another value is being saved, `stored` is about to change.
+    if (saving.current !== undefined || draft !== stored) {
       saving.current = draft;
       onError(undefined);
       try {
@@ -35,7 +36,7 @@ function PhotoSoundDelayField({ delay, onError }: { delay: PhotoSoundDelay; onEr
       } catch (reason) {
         onError(userErrorMessage(reason));
       } finally {
-        saving.current = undefined;
+        if (saving.current === draft) saving.current = undefined;
       }
     }
     // From here the stored value counts, also when the save changed nothing.

@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BgmStudio } from "../../src/renderer/components/BgmStudio";
 import { AiPublishStudio } from "../../src/renderer/components/AiPublishStudio";
 import { ShortsStudio } from "../../src/renderer/components/ShortsStudio";
+import { ConfirmProvider } from "../../src/renderer/ui/ConfirmProvider";
+import { LeaveGuardContext } from "../../src/renderer/workspace/leave-guard";
+import type { LeaveGuard } from "../../src/renderer/workspace/types";
 import type { AiPublishAssets, BgmTrack, OutputSelection, ProjectManifest } from "../../src/shared/domain";
 
 afterEach(cleanup);
@@ -112,6 +115,35 @@ describe("studio workflow regression", () => {
     expect(within(card("01 · one.mp3")).queryByText("此曲未保存")).toBeNull();
     expect(within(card("02 · two.mp3")).getByText("此曲未保存")).toBeInTheDocument();
     fireEvent.change(within(card("02 · two.mp3")).getAllByRole("spinbutton").at(-1)!, { target: { value: "60" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not keep telling about an unsaved song after its changes were dropped", async () => {
+    const updateBgmTrack = vi.fn(async (changed: BgmTrack) => project([changed]));
+    install({ getUserPreferences: bgmPrefs, updateBgmTrack });
+    let leave: LeaveGuard | undefined;
+    render(
+      <LeaveGuardContext.Provider value={(guard) => (leave = guard)}>
+        <ConfirmProvider>
+          <BgmStudio project={project([track("one")])} timelineDurationMs={60_000} onProjectUpdated={vi.fn()} />
+        </ConfirmProvider>
+      </LeaveGuardContext.Provider>,
+    );
+    const save = (volume: string) => {
+      fireEvent.change(screen.getAllByRole("spinbutton").at(-1)!, { target: { value: volume } });
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    };
+    save("50");
+    await screen.findByText(/設定已保存/);
+    updateBgmTrack.mockRejectedValueOnce(new Error("淡入太長"));
+    save("60");
+    expect(await screen.findByRole("alert")).toHaveTextContent("這首沒有保存");
+    expect(screen.queryByText(/設定已保存/)).toBeNull();
+    // Undo asks this too, and then stays on the page.
+    const left = Promise.resolve(leave!());
+    fireEvent.click(await screen.findByRole("button", { name: "放棄並繼續" }));
+    expect(await left).toBe(true);
+    await waitFor(() => expect(screen.queryByText("此曲未保存")).toBeNull());
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

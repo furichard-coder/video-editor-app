@@ -200,6 +200,7 @@ export function BgmStudio({ project, timelineDurationMs, onProjectUpdated }: Pro
     if (choice === "alternate") return saveAll();
     setTrackPatches(new Map());
     setSourceVolumeDraft(undefined);
+    setError(undefined);
     return true;
   });
   /** Saves every draft; resolves false (staying on the page, error shown) when anything fails. */
@@ -207,6 +208,7 @@ export function BgmStudio({ project, timelineDurationMs, onProjectUpdated }: Pro
     const isCurrent = captureOperation();
     setBusy(true);
     setError(undefined);
+    setNotice(undefined);
     try {
       let latest = project;
       for (const [id, patch] of trackPatches) {
