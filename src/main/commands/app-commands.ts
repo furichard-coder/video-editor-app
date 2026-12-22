@@ -100,6 +100,13 @@ export function createAppCommands(deps: AppCommandDeps): CommandHandlers {
     await run();
     return overview();
   };
+  const copyClip = async (args: { clipId: string; expectedVersion?: string }, splitAtMs?: number) => {
+    let addedClipId: string | undefined;
+    const project = await edit(args, async () => {
+      addedClipId = (await invoke("project:copy-asset", args.clipId, splitAtMs)).assetId;
+    });
+    return { addedClipId, project };
+  };
   const assertNothingUnsaved = () => {
     if (!store.getProjectFileState().filePath && hasUnsavedUserEdits(store.getProject()))
       throw new Error("目前的專案有內容但還沒存成檔案，請先用 project_save_as。");
@@ -186,6 +193,8 @@ export function createAppCommands(deps: AppCommandDeps): CommandHandlers {
         ),
       ),
     clip_move: (args) => edit(args, () => invoke("project:move-asset", args.clipId, args.toIndex)),
+    clip_duplicate: (args) => copyClip(args),
+    clip_split: (args) => copyClip(args, args.atMs),
     clip_place: (args) =>
       edit(args, () =>
         invoke("project:place-asset", args.clipId, { action: args.position, anchorAssetId: args.anchorClipId }),

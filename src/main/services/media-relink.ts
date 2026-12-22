@@ -73,7 +73,13 @@ export class MediaRelink {
 
   async missing(): Promise<MissingMedia[]> {
     const lost = await this.missingMedia();
-    return lost.map(({ id, type, fileName, filePath }) => ({ id, type, fileName, filePath }));
+    // Several clips of one file are one thing to look for.
+    const once = lost.filter(
+      (item, index) =>
+        !item.filePath ||
+        lost.findIndex((other) => other.type === item.type && other.filePath === item.filePath) === index,
+    );
+    return once.map(({ id, type, fileName, filePath }) => ({ id, type, fileName, filePath }));
   }
 
   private async missingMedia(): Promise<ReferencedMedia[]> {
@@ -94,6 +100,9 @@ export class MediaRelink {
     const moved = await Promise.all(
       lost.map(async (item) => {
         if (item === target) return undefined;
+        // Another clip of the very same file follows the choice, whatever its content.
+        if (item.type === "SOURCE" && target.type === "SOURCE" && item.filePath && item.filePath === target.filePath)
+          return this.linkFor(item, pickedPath, true);
         const mapped = target.filePath && item.filePath && mapMovedPath(target.filePath, pickedPath, item.filePath);
         const candidates = [mapped, path.join(path.dirname(pickedPath), item.fileName)];
         for (const candidate of candidates) {
@@ -173,7 +182,7 @@ export class MediaRelink {
       fileModifiedAt: modifiedAt,
       sourceFileVersion,
       previewCacheKey: previewCacheKey({
-        assetId: item.id,
+        assetId: this.store.getAsset(item.id)?.sourceIdentity ?? item.id,
         sourcePath: filePath,
         sizeBytes: current.size,
         modifiedAt,
@@ -186,17 +195,19 @@ export class MediaRelink {
   }
 
   private async commit(links: MediaLink[], context: ProjectContext, stoppedEarly: boolean): Promise<RelinkResult> {
-    const used = new Set(
+    // One file can only stand for one lost file, but several clips may share it.
+    const used = new Map(
       this.store
         .getProject()
         .sources.filter((asset) => asset.sourcePath && !links.some((link) => link.id === asset.id))
-        .map((asset) => normalizedPathIdentity(asset.sourcePath)),
+        .map((asset) => [normalizedPathIdentity(asset.sourcePath), asset.sourcePath] as const),
     );
     const accepted = links.filter((link) => {
       if (link.type === "BGM") return true;
       const identity = normalizedPathIdentity(link.filePath);
-      if (used.has(identity)) return false;
-      used.add(identity);
+      const holder = used.get(identity);
+      if (holder !== undefined && holder !== link.previousPath) return false;
+      used.set(identity, link.previousPath);
       return true;
     });
     if (links.length && !accepted.length) throw new Error("這個檔案已經是專案裡的另一個素材，請選擇別的檔案。");

@@ -1286,6 +1286,12 @@ export interface ImportResult {
   addedAssetIds: string[];
 }
 
+export interface ClipCopyResult {
+  project: ProjectManifest;
+  /** The new clip. */
+  assetId: string;
+}
+
 export interface PreviewRangeUpdateResult {
   asset: SourceAsset;
   adjustedVolumeSegmentCount: number;
@@ -2506,6 +2512,8 @@ export interface AppApi {
   setZoomSegments(assetId: string, segments: ZoomSegment[]): Promise<ZoomSegmentUpdateResult>;
   placeAsset(assetId: string, placement: PlacementRequest): Promise<ProjectManifest>;
   moveTimelineAsset(assetId: string, toIndex: number): Promise<ProjectManifest>;
+  /** Repeats a clip right after itself, or cuts it in two at a time in its source video. */
+  copyTimelineAsset?(assetId: string, splitAtMs?: number): Promise<ClipCopyResult>;
   setTimelineTransitionSeconds?(seconds: TransitionDurationSec): Promise<ProjectManifest>;
   forceSubtitleReReview(scopes: SubtitleTimelineScope[]): Promise<ProjectManifest>;
   setSortMode(mode: SortMode): Promise<ProjectManifest>;

@@ -187,6 +187,7 @@ const api: AppApi & {
   setZoomSegments: (assetId: string, segments: ZoomSegment[]) => invoke("main:set-zoom-segments", assetId, segments),
   placeAsset: (assetId: string, placement: PlacementRequest) => invoke("project:place-asset", assetId, placement),
   moveTimelineAsset: (assetId: string, toIndex: number) => invoke("project:move-asset", assetId, toIndex),
+  copyTimelineAsset: (assetId: string, splitAtMs?: number) => invoke("project:copy-asset", assetId, splitAtMs),
   setTimelineTransitionSeconds: (seconds: TransitionDurationSec) => invoke("project:set-timeline-transition", seconds),
   forceSubtitleReReview: (scopes: SubtitleTimelineScope[]) => invoke("subtitle:force-re-review", scopes),
   setSortMode: (sortMode: SortMode) => invoke("project:set-sort", sortMode),

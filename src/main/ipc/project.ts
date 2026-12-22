@@ -309,6 +309,9 @@ export function registerProjectIpc(deps: ProjectIpcDeps): ProjectIpcStatus {
   ipcMain.handleProject("project:move-asset", (_event, assetId: string, toIndex: number) =>
     store.moveTimelineAsset(assetId, toIndex),
   );
+  ipcMain.handleProject("project:copy-asset", (_event, assetId: string, splitAtMs?: number) =>
+    store.copyTimelineAsset(assetId, splitAtMs),
+  );
   ipcMain.handleProject("project:set-timeline-transition", (_event, seconds: TransitionDurationSec) =>
     store.setTimelineTransitionSeconds(seconds),
   );

@@ -46,6 +46,7 @@ import {
   type ProjectHistoryState,
   type ProjectManifest,
   type RemovedIntroSegment,
+  type ClipCopyResult,
   type RemovedMainAsset,
   type SortMode,
   type SourceAsset,
@@ -62,6 +63,7 @@ import {
   clipMainExclusionRanges,
   clipVolumeSegments,
   clipZoomSegments,
+  retainedRangesForAsset,
   imageDurationMs,
   normalizeMainExclusionRanges,
   validateBgmTrack,
@@ -75,8 +77,8 @@ import {
 import { sortAssets } from "../../shared/sorting";
 import { DEFAULT_PROJECT_COLOR_SETTINGS, normalizeProjectColorSettings } from "../../shared/color-presets";
 import { balanceIntroSegments, normalizeIntroSegmentMaxDuration } from "../../shared/intro-duration";
-import { buildTimelinePlan } from "../../shared/timeline-plan";
-import { syncSubtitlesToTimeline } from "../../shared/subtitle-timeline-sync";
+import { buildTimelinePlan, isTooShortForTransition } from "../../shared/timeline-plan";
+import { syncSubtitlesToTimeline, type MovedSource } from "../../shared/subtitle-timeline-sync";
 import { projectSubtitleSnapshotToken } from "../../shared/subtitle-snapshot-token";
 export { projectSubtitleSnapshotToken } from "../../shared/subtitle-snapshot-token";
 import { isValidYoutubeChapterSet, youtubeTextLength } from "../../shared/publish-rules";
@@ -1956,6 +1958,65 @@ export class ProjectStore {
     });
   }
 
+  /**
+   * Uses the same file once more in the film. Without `splitAtMs` the clip is repeated with its settings; with it
+   * (a time in the source video) the clip is cut in two and everything after the cut belongs to the new clip.
+   * The copy is a source of its own, so trims, volume, order and undo work as for any other clip.
+   */
+  async copyTimelineAsset(assetId: string, splitAtMs?: number): Promise<ClipCopyResult> {
+    const copyId = createHash("sha256").update(randomUUID()).digest("hex");
+    const project = await this.mutate((project) => {
+      const previous = clone(project);
+      const index = project.sources.findIndex((item) => item.id === assetId);
+      const position = project.timelineOrder.indexOf(assetId);
+      if (index < 0 || position < 0) throw new Error("只能複製或分割已排在正片中的片段。");
+      const asset = project.sources[index];
+      const copy: SourceAsset = { ...clone(asset), id: copyId, addedAt: new Date().toISOString() };
+      if (splitAtMs !== undefined) {
+        const durationMs = asset.mediaInfo?.durationMs;
+        if (asset.kind !== "VIDEO" || !durationMs) throw new Error("影片時長尚未就緒，無法分割。");
+        const cut = Math.round(splitAtMs);
+        const range = asset.previewRange ?? { inMs: 0, outMs: durationMs };
+        if (!Number.isFinite(splitAtMs) || cut <= range.inMs || cut >= range.outMs)
+          throw new Error("分割點必須在這個片段使用的範圍內。");
+        const part = (source: SourceAsset, previewRange: PreviewRange): SourceAsset => ({
+          ...source,
+          previewRange,
+          volumeSegments: clipVolumeSegments(source.volumeSegments ?? [], previewRange).segments,
+          mainExclusionRanges: clipMainExclusionRanges(source.mainExclusionRanges ?? [], previewRange).ranges,
+          zoomSegments: clipZoomSegments(source.zoomSegments ?? [], previewRange).segments,
+        });
+        const first = part(asset, { inMs: range.inMs, outMs: cut });
+        const second = part(copy, { inMs: cut, outMs: range.outMs });
+        const transitionMs = (project.timelineTransitionSeconds ?? 0.3) * 1000;
+        for (const half of [first, second])
+          if (
+            !retainedRangesForAsset(half).some((item) => !isTooShortForTransition(item.outMs - item.inMs, transitionMs))
+          )
+            throw new Error("分割點太靠近片段的頭或尾，分出來的一段會太短。");
+        project.sources[index] = first;
+        project.sources.splice(index + 1, 0, second);
+        for (const insertion of project.mediaInsertions) {
+          if (insertion.anchorVideoAssetId !== assetId) continue;
+          if (insertion.atMs >= cut) insertion.anchorVideoAssetId = copyId;
+          try {
+            validateMediaInsertion(insertion, project.sources, project.mediaInsertions, insertion.id);
+          } catch {
+            throw new Error("分割點離安插的照片或影片太近，請至少相隔 0.75 秒。");
+          }
+        }
+        this.resequenceMediaInsertions(project, assetId);
+        this.resequenceMediaInsertions(project, copyId);
+      } else project.sources.splice(index + 1, 0, copy);
+      project.timelineOrder.splice(position + 1, 0, copyId);
+      this.bumpTimeline(project);
+      this.syncTimelineSubtitles(previous, project, ["MAIN"], (id, sourceMs) =>
+        splitAtMs !== undefined && id === assetId && sourceMs >= Math.round(splitAtMs) ? copyId : id,
+      );
+    });
+    return { project, assetId: copyId };
+  }
+
   async setTimelineTransitionSeconds(seconds: TransitionDurationSec): Promise<ProjectManifest> {
     return this.mutate((project) => {
       if (seconds !== 0.3 && seconds !== 0.5 && seconds !== 0.7) throw new Error("疊化秒數無效。");
@@ -2365,8 +2426,9 @@ export class ProjectStore {
     previous: ProjectManifest,
     project: ProjectManifest,
     scopes: SubtitleTimelineScope[],
+    movedTo?: MovedSource,
   ): void {
-    const result = syncSubtitlesToTimeline(previous, project, scopes);
+    const result = syncSubtitlesToTimeline(previous, project, scopes, undefined, undefined, movedTo);
     project.subtitleCues = result.cues;
     if (scopes.includes("MAIN") && result.fullyMapped.MAIN)
       project.mainSubtitleReviewRevision = project.mainTimelineRevision ?? project.timelineRevision;

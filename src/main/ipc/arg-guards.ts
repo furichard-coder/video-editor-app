@@ -60,6 +60,7 @@ export const IPC_ARG_GUARDS: Partial<Record<IpcChannel, readonly ArgGuard[]>> = 
   "main:set-zoom-segments": [text, list],
   "project:place-asset": [text, record],
   "project:move-asset": [text, finite],
+  "project:copy-asset": [text, optional(finite)],
   "project:set-timeline-transition": [finite],
   "subtitle:force-re-review": [list],
   "source:metadata": [text],

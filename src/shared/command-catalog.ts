@@ -167,6 +167,20 @@ export const COMMANDS = {
     phone: true,
     params: { clipId, toIndex: ms("新位置，從 0 開始"), expectedVersion },
   },
+  clip_duplicate: {
+    title: "再用一次片段",
+    description: "在這個片段後面放一份相同的片段（含剪輯設定），之後可各自調整。新片段的 clipId 在 addedClipId。",
+    effect: "EDIT",
+    phone: true,
+    params: { clipId, expectedVersion },
+  },
+  clip_split: {
+    title: "把片段分成兩段",
+    description: "在來源影片的指定時間切開；切點之後成為新的片段，clipId 在 addedClipId。",
+    effect: "EDIT",
+    phone: true,
+    params: { clipId, atMs: ms("切點，來源影片的時間（毫秒）"), expectedVersion },
+  },
   clip_place: {
     title: "把素材放進影片",
     description: "把待決定的素材放到最前、最後、某片段的前面或後面，或放回待決定。",

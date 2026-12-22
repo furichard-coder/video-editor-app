@@ -264,7 +264,8 @@ export class SourceService {
     const modifiedAt = current.mtime.toISOString();
     const sourceFileVersion = fileVersion(current);
     const expectedPreviewCacheKey = previewCacheKey({
-      assetId: asset.id,
+      // Copies of a clip share one file, so they share its previews too.
+      assetId: asset.sourceIdentity,
       sourcePath: asset.sourcePath,
       sizeBytes: current.size,
       modifiedAt,

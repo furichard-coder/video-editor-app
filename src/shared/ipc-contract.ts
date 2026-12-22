@@ -165,6 +165,7 @@ export interface IpcInvokeContract {
   "main:set-zoom-segments": { args: [assetId: string, segments: ZoomSegment[]]; result: Api<"setZoomSegments"> };
   "project:place-asset": { args: [assetId: string, placement: PlacementRequest]; result: Api<"placeAsset"> };
   "project:move-asset": { args: [assetId: string, toIndex: number]; result: Api<"moveTimelineAsset"> };
+  "project:copy-asset": { args: [assetId: string, splitAtMs?: number]; result: Api<"copyTimelineAsset"> };
   "project:set-timeline-transition": {
     args: [seconds: TransitionDurationSec];
     result: Api<"setTimelineTransitionSeconds">;
@@ -410,6 +411,7 @@ export const IPC_CHANNELS = {
   "main:set-exclusion-ranges": "project",
   "main:set-zoom-segments": "project",
   "project:place-asset": "project",
+  "project:copy-asset": "project",
   "project:move-asset": "project",
   "project:set-timeline-transition": "project",
   "subtitle:force-re-review": "project",
