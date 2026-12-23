@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -83,7 +83,7 @@ async function tagSidewaysPhoto(file: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  root = await mkdtemp(path.join(os.tmpdir(), "shorts-framing-"));
+  root = await realpath(await mkdtemp(path.join(os.tmpdir(), "shorts-framing-")));
   landscape = path.join(root, "landscape.mp4");
   rotated = path.join(root, "rotated.mp4");
   photo = path.join(root, "photo.jpg");
@@ -160,10 +160,12 @@ describe("Shorts frame in real pictures", () => {
       expect(await quarters(file, 720, 1280), file).toEqual(["red", "green", "blue", "yellow"]);
     for (const [name, input] of cases) {
       const plan = buildConcatFilterGraph([input], 0.3, "1080P", [], 100, true, undefined, { streams: "VIDEO" });
-      const output = path.join(root, `${name}.png`);
+      // A film, as the app writes: FFmpeg 9.1 labels a PNG as still to be turned, although the graph turned it.
+      const output = path.join(root, `shown-${name}.mp4`);
       await ffmpeg(
         ...buildInputArguments([input], undefined, []),
-        ...["-filter_complex", plan.filterGraph, "-map", `[${plan.videoOutputLabel}]`, "-frames:v", "1", output],
+        ...["-filter_complex", plan.filterGraph, "-map", `[${plan.videoOutputLabel}]`],
+        ...["-frames:v", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", output],
       );
       expect(await quarters(output, 1080, 1920), name).toEqual(["red", "green", "cyan", "magenta"]);
     }
